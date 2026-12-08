@@ -129,6 +129,41 @@ test("a new command while it speaks ends the sentence and answers the new one", 
   assistant.dispose();
 });
 
+test("its own voice transcribed after it stopped speaking is still not a command", async () => {
+  const heard = ["que horas são", "resposta a que horas são"];
+  const asked: string[] = [];
+  let release: () => void = () => {};
+  const { assistant, mic } = harness({
+    // the echo's transcription ends well after the speech did
+    transcribe: async () => {
+      const text = heard.shift() ?? "";
+      if (text.startsWith("resposta")) await new Promise<void>((resolve) => (release = resolve));
+      return { text, language: "pt", duration: 1 };
+    },
+    ask: async (text) => {
+      asked.push(text);
+      return { text: `resposta a ${text}`, model: "qwen", session: "s" };
+    },
+  });
+  assistant.configure({ ...config, silence_ms: 300 });
+  assistant.setActive(true);
+  await settle();
+  await assistant.handle({ ...command, text: "primeiro" });
+  await settle();
+  const say = async () => {
+    for (let i = 0; i < 8; i += 1) mic()?.(new Float32Array(2048).fill(0.5));
+    for (let i = 0; i < 6; i += 1) mic()?.(new Float32Array(2048));
+    await settle();
+  };
+  await say(); // the person: "que horas são"
+  await say(); // its own reply, heard back
+  await new Promise((resolve) => setTimeout(resolve, 700)); // past the echo tail
+  release();
+  await settle();
+  assert.deepEqual(asked, ["primeiro", "que horas são"]);
+  assistant.dispose();
+});
+
 test("its own voice coming back is not a command", () => {
   assert.deepEqual(words("Olá, são três horas!"), ["ola", "sao", "tres", "horas"]);
   assert.equal(isEcho("são três horas", ["Olá, são três horas da tarde."]), true);

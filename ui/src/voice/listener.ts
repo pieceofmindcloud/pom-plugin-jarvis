@@ -8,8 +8,9 @@
  * In a conversation (`setConversation(true)`, after the assistant answered)
  * no wake word is needed: any speech starts a command. It keeps listening
  * while a command is transcribed and while the assistant speaks; then
- * (`setEcho(true)`) only a louder voice than the assistant's leaking into the
- * microphone counts, on top of the browser's echo cancellation. `pause`
+ * (`setEcho(true)`) only a voice clearly louder than the assistant's own, as
+ * the microphone hears it (`echoLevel`), counts, on top of the browser's echo
+ * cancellation. `pause`
  * drops every frame (an enrollment holds the microphone).
  */
 import { concat, encodeWav, loudness, openMicrophone, SAMPLE_RATE, type Microphone } from "./audio";
@@ -38,8 +39,10 @@ const WINDOW_S = 2.5;
 const CHECK_EVERY_S = 1;
 /** Audio kept before the onset of speech in a conversation, so the first syllable is not cut. */
 const PRE_ROLL_S = 0.4;
-/** How much louder speech must be while the assistant itself speaks. */
+/** How much louder than usual speech must be while the assistant itself speaks. */
 const ECHO_FACTOR = 2.5;
+/** ... and how much louder than its own voice as the microphone hears it. */
+const ECHO_OVER = 2.5;
 
 export type ListenerEvents = {
   onState: (state: VoiceState, detail?: string) => void;
@@ -63,6 +66,8 @@ export class VoiceListener {
   private prefix = "";
   private conversation = false;
   private echo = false;
+  /** The assistant's own voice as the microphone hears it (a slow-falling average). */
+  private echoLevel = 0;
 
   constructor(
     private settings: VoiceSettings,
@@ -78,7 +83,7 @@ export class VoiceListener {
   /** Loudness above which a frame counts as speech; higher sensitivity, lower bar. */
   private get threshold(): number {
     const base = 0.03 - this.settings.sensitivity * 0.022;
-    return this.echo ? base * ECHO_FACTOR : base;
+    return this.echo ? Math.max(base * ECHO_FACTOR, this.echoLevel * ECHO_OVER) : base;
   }
 
   /** In a conversation any speech is a command; outside it the wake word is needed. */
@@ -89,6 +94,7 @@ export class VoiceListener {
   /** The assistant is speaking: ask for a louder voice to start a command. */
   setEcho(on: boolean) {
     this.echo = on;
+    if (!on) this.echoLevel = 0;
   }
 
   get inConversation(): boolean {
@@ -142,6 +148,8 @@ export class VoiceListener {
     const level = loudness(frame);
     this.events.onLevel?.(Math.min(1, level * 8));
     const speaking = level > this.threshold;
+    // What it hears of itself between a person's words: rises fast, falls slowly.
+    if (this.echo && !speaking) this.echoLevel += (level - this.echoLevel) * (level > this.echoLevel ? 0.4 : 0.05);
     if (this.state === "recording" || this.state === "heard") {
       this.command.push(frame);
       this.recordedFor += seconds;

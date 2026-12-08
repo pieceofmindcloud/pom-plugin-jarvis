@@ -296,8 +296,10 @@ export class Assistant {
   /** A command the listener transcribed. */
   private onCommand(command: Command) {
     this.transcribing = Math.max(0, this.transcribing - 1);
-    // Its own voice coming back through the microphone, while or just after it spoke.
-    if (!command.wake_word && (this.speaking || this.echoTimer) && isEcho(command.text, this.recentlySaid())) {
+    // Its own voice coming back through the microphone. Checked whenever the
+    // command arrives: the transcription ends after the speech did, so a check
+    // only while speaking let the echo through as a new request.
+    if (!command.wake_word && isEcho(command.text, this.recentlySaid())) {
       this.refresh();
       this.idleSoon();
       return;
