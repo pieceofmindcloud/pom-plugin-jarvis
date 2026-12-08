@@ -79,5 +79,6 @@
   "settings.followUp": "Keep the conversation open for {value} s",
   "settings.followUpHint": "After a reply Jarvis keeps listening without the wake word; you can also speak while it talks: it ends the sentence and takes the new request. 0 turns it off.",
   "settings.conversationTitle": "Conversation",
-  "say.voiceTag": "Before each tool call, say in one short sentence between [voice] and [/voice] what you are about to do. End your answer with what is to be said aloud between [voice] and [/voice]: one or two short, direct sentences in the language of the question, with no lists, code or Markdown."
+  "say.voiceTag": "Before each tool call, say in one short sentence between [voice] and [/voice] what you are about to do. End your answer with what is to be said aloud between [voice] and [/voice]: one or two short, direct sentences in the language of the question, with no lists, code or Markdown.",
+  "say.recent": "You already said aloud lately (seconds ago | ...): {list}. Do not say any of it again; if there is nothing new, leave the [voice] part empty."
 }

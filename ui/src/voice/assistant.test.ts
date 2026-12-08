@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Assistant, isEcho, words, type AskOptions, type AssistantDeps, type Config } from "./assistant";
+import { Assistant, isEcho, isRepeat, words, type AskOptions, type AssistantDeps, type Config } from "./assistant";
 import type { Phase } from "./channel";
 import { isHallucination, type Command } from "./listener";
 
@@ -83,11 +83,15 @@ test("a Chat command thinks, then speaks the reply, asking for a short one", asy
   assistant.configure({ ...config, instructions: "Fale como um pirata." });
   await assistant.handle(command);
   await settle();
-  assert.equal(asked[1].system, "Fale como um pirata. say.voiceTag");
+  assert.equal(
+    asked[1].system,
+    'Fale como um pirata. say.voiceTag say.recent {"list":"(0 s) resposta a que horas são"}',
+  );
   assistant.configure({ ...config, brief: false });
   await assistant.handle(command);
   await settle();
-  assert.equal(asked[2].system, "say.voiceTag");
+  // the same reply said twice is in its history once (the second was skipped)
+  assert.equal(asked[2].system, 'say.voiceTag say.recent {"list":"(0 s) resposta a que horas são"}');
   assistant.dispose();
 });
 
@@ -329,5 +333,35 @@ test("each step it announces while the Chat works is said at once, then the rest
   await handling;
   await settle();
   assert.deepEqual(spoken, ["Abrindo o Harness.", "Pedindo ao pi-1.", "O pi-1 está verificando."]);
+  assistant.dispose();
+});
+
+test("it does not say again what it said a moment ago, and tells the model what it said", async () => {
+  const spoken: string[] = [];
+  const asked: AskOptions[] = [];
+  const replies = [
+    "[voice] Vou dar mais um tempo para o agente. [/voice]",
+    "[voice] Vou dar mais um tempinho para o agente. O pi-1 terminou. [/voice]",
+    "Nada novo.\n[voice][/voice]",
+  ];
+  const { assistant } = harness({
+    ask: async (_text, options) => {
+      asked.push(options);
+      return { text: replies.shift() ?? "", model: "", session: "" };
+    },
+    speak: (text) => {
+      spoken.push(text);
+      return { done: Promise.resolve(), stop: () => {} };
+    },
+  });
+  assistant.configure(config);
+  for (const text of ["um", "dois", "tres"]) {
+    await assistant.handle({ ...command, text });
+    await settle();
+  }
+  assert.deepEqual(spoken, ["Vou dar mais um tempo para o agente.", "O pi-1 terminou."]);
+  assert.match(asked[1].system ?? "", /say\.recent .*Vou dar mais um tempo para o agente\./);
+  assert.equal(isRepeat("Pronto.", ["Pronto."]), false);
+  assert.equal(isRepeat("Abrindo o Harness agora.", ["Vou dar mais um tempo para o agente."]), false);
   assistant.dispose();
 });

@@ -78,6 +78,10 @@ export const ERROR_MS = 4000;
 export const ECHO_TAIL_MS = 600;
 /** How long what it said counts as a possible echo. */
 const SPOKEN_MEMORY_MS = 15_000;
+/** What it said stays in its history this long: a sentence said again inside it is skipped. */
+export const REPEAT_WINDOW_MS = 120_000;
+/** At most this many of the latest things it said go with a command, so the model does not repeat them. */
+const RECENT_IN_INSTRUCTION = 8;
 
 /** Lowercase words without accents or punctuation, for comparing what was said. */
 export function words(text: string): string[] {
@@ -96,6 +100,32 @@ export function isEcho(heard: string, said: string[]): boolean {
   if (list.length === 0 || mine.size === 0) return false;
   const shared = list.filter((w) => mine.has(w)).length;
   return list.length <= 2 ? shared === list.length : shared / list.length >= 0.7;
+}
+
+/**
+ * Whether `sentence` says again what one of `said` already said: the same
+ * words, give or take a few ("Vou dar mais um tempo para o agente." and
+ * "Vou dar mais um tempinho ao agente."). A sentence of one word ("Pronto.")
+ * is never a repeat.
+ */
+export function isRepeat(sentence: string, said: string[]): boolean {
+  const mine = new Set(words(sentence));
+  if (mine.size < 2) return false;
+  return said.some((earlier) => {
+    const theirs = new Set(words(earlier));
+    if (theirs.size < 2) return false;
+    const shared = [...mine].filter((w) => theirs.has(w)).length;
+    return shared / Math.max(mine.size, theirs.size) >= 0.7;
+  });
+}
+
+/** `text` cut after each sentence end (`.`, `!`, `?`, `…` then a space), each piece as written. */
+export function splitSaid(text: string): string[] {
+  return text
+    .replace(/([.!?…])\s+/g, "$1\n")
+    .split("\n")
+    .map((part) => part.trim())
+    .filter(Boolean);
 }
 
 /** How long a reply that is not said aloud stays on screen. */
@@ -293,10 +323,15 @@ export class Assistant {
 
   // ── Commands ──────────────────────────────────────────────────────────────
 
-  private recentlySaid(): string[] {
+  /** Its history: what it said and when, for `REPEAT_WINDOW_MS`. */
+  private history(within = REPEAT_WINDOW_MS): Array<{ text: string; at: number }> {
     const now = Date.now();
-    this.spoken = this.spoken.filter((s) => now - s.at < SPOKEN_MEMORY_MS);
-    return this.spoken.map((s) => s.text);
+    this.spoken = this.spoken.filter((s) => now - s.at < REPEAT_WINDOW_MS);
+    return this.spoken.filter((s) => now - s.at < within);
+  }
+
+  private recentlySaid(): string[] {
+    return this.history(SPOKEN_MEMORY_MS).map((s) => s.text);
   }
 
   /** A command the listener transcribed. */
@@ -369,8 +404,8 @@ export class Assistant {
           if (generation !== this.generation || this.commands.length > 0) continue;
           const spoken = voiceSoFar(reply, true);
           if (!spoken) {
-            // no [voice] part: the whole reply, as before
-            this.replies.push(voicePart(reply));
+            // No [voice] part: the whole reply, as before. An empty one: nothing new to say.
+            if (!/\[voice\]/i.test(reply)) this.replies.push(voicePart(reply));
             void this.speakQueue();
           } else if (spoken.startsWith(said)) sayNew(spoken);
           else {
@@ -399,7 +434,14 @@ export class Assistant {
   instruction(config: Config): string | undefined {
     // The spoken part is marked, so the Chat keeps the whole answer and the
     // voice says only its short version (`voicePart`).
-    const voice = this.deps.t("say.voiceTag");
+    let voice = this.deps.t("say.voiceTag");
+    // What it said lately, with how long ago, so the model does not say it again.
+    const now = Date.now();
+    const recent = this.history().slice(-RECENT_IN_INSTRUCTION);
+    if (recent.length > 0) {
+      const list = recent.map((s) => `(${Math.round((now - s.at) / 1000)} s) ${s.text}`).join(" | ");
+      voice = `${voice} ${this.deps.t("say.recent", { list })}`;
+    }
     if (config.instructions.trim()) return `${config.instructions.trim()} ${voice}`;
     return config.brief ? `${this.deps.t("say.brief")} ${voice}` : voice;
   }
@@ -432,15 +474,21 @@ export class Assistant {
     if (this.speaking) return;
     const generation = this.generation;
     while (this.replies.length > 0 && generation === this.generation) {
-      const text = this.replies.shift()!;
+      const reply = this.replies.shift()!;
+      const aloud = this.config?.speak !== false;
+      // It does not say again what it said a moment ago, sentence by sentence.
+      const earlier = aloud ? this.history().map((s) => s.text) : [];
+      const text = splitSaid(reply)
+        .filter((sentence) => !isRepeat(sentence, earlier))
+        .join(" ");
+      if (!text) continue;
       this.speaking = true;
       if (this.echoTimer) clearTimeout(this.echoTimer);
       this.echoTimer = null;
       this.listener?.setEcho(true);
       this.show(text);
       this.refresh();
-      const aloud = this.config?.speak !== false;
-      if (aloud) this.spoken.push({ text, at: Date.now() });
+      if (aloud) for (const sentence of splitSaid(text)) this.spoken.push({ text: sentence, at: Date.now() });
       const speech = aloud ? this.deps.speak(text, (level) => this.deps.onLevel(level)) : silent(readingMs(text));
       this.speech = speech;
       await speech.done;
