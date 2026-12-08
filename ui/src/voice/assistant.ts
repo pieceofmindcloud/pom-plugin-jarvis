@@ -24,6 +24,7 @@ import type { Microphone } from "./audio";
 import type { Phase } from "./channel";
 import { voicePart, voiceSoFar, type Speech } from "./speak";
 import type { ChatAnswer, Transcript } from "../host/runtime";
+import { matchRoutine, stepText, type Routine } from "./routine";
 
 export type Target = {
   kind: "chat" | "harness" | "plugin" | "tool";
@@ -46,6 +47,8 @@ export type Config = VoiceSettings & {
   /** Seconds it keeps listening without the wake word after a reply; 0 = off. */
   follow_up_s: number;
   target: Target;
+  /** Spoken phrases that run steps of their own (`routine.ts`). */
+  routines: Routine[];
 };
 
 /** The outcome of a delivery to a plugin (`rpc.delivery`). */
@@ -383,7 +386,10 @@ export class Assistant {
             if (fresh) this.replies.push(fresh);
             void this.speakQueue();
           };
-          if (config.target.kind === "chat") {
+          const routine = matchRoutine(command.text, config.routines ?? [], config.sensitivity);
+          if (routine) {
+            reply = await this.runRoutine(routine.routine, routine.rest, command, abort.signal);
+          } else if (config.target.kind === "chat") {
             const answer = await this.deps.ask(command.text, {
               model: config.target.chat_model || undefined,
               system: this.instruction(config),
@@ -428,6 +434,35 @@ export class Assistant {
         this.idleSoon();
       }
     }
+  }
+
+  /**
+   * Runs a routine: each step goes to its own target, one after the other.
+   * A Chat step is a Chat turn; the others go through the plugin
+   * (`rpc.deliver` with the step's target). Answers what to say.
+   */
+  private async runRoutine(routine: Routine, rest: string, command: Command, signal: AbortSignal): Promise<string> {
+    let lastChat = "";
+    const failed: string[] = [];
+    for (const step of routine.steps) {
+      const text = stepText(step, rest);
+      if (!text) continue;
+      if (step.target.kind === "chat") {
+        const answer = await this.deps.ask(text, {
+          model: step.target.chat_model || undefined,
+          system: this.config ? this.instruction(this.config) : undefined,
+          signal,
+        });
+        lastChat = answer.text;
+        continue;
+      }
+      const outcome = await this.deps.deliver({ ...command, text, target: step.target }, signal);
+      if (outcome.state === "error") failed.push(outcome.error || step.target.code || step.target.kind);
+    }
+    if (failed.length > 0) throw new Error(this.deps.t("say.routineFailed", { name: routine.name, error: failed[0] }));
+    if (routine.reply.trim()) return routine.reply.trim();
+    if (lastChat) return lastChat;
+    return this.deps.t("say.routineDone", { name: routine.name || routine.phrases[0] });
   }
 
   /** The instruction sent with a Chat turn, or none. */

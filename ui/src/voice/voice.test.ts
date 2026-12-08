@@ -143,3 +143,18 @@ test("captions Whisper writes for noise are not a command", () => {
   assert.equal(isSilenceMark("que horas são?"), false);
   assert.equal(isSilenceMark("[música] que horas são?"), false);
 });
+
+import { matchRoutine, stepText, newRoutine } from "./routine";
+
+test("a command that starts with a routine's phrase runs it, with the rest", () => {
+  const morning = { ...newRoutine("Bom dia"), phrases: ["bom dia"] };
+  const build = { ...newRoutine("build"), phrases: ["verifica o build"] };
+  const match = matchRoutine("Bom dia, lembre da reunião", [morning, build]);
+  assert.equal(match?.routine.id, morning.id);
+  assert.equal(match?.rest, "lembre da reunião");
+  assert.equal(matchRoutine("bon dia", [morning])?.routine.id, morning.id);
+  assert.equal(matchRoutine("qual o clima", [morning, build]), null);
+  assert.equal(matchRoutine("bom dia", [{ ...morning, enabled: false }]), null);
+  assert.equal(stepText({ target: morning.steps[0].target, text: "Resumo: {text}" }, "agenda"), "Resumo: agenda");
+  assert.equal(stepText({ target: morning.steps[0].target, text: "" }, "agenda"), "agenda");
+});

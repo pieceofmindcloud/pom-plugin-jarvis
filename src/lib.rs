@@ -53,6 +53,7 @@ pub struct Plugin {
     events: RwLock<VecDeque<Value>>,
     ingested: RwLock<u64>,
     deliveries: assistant::Deliveries,
+    overview: assistant::Overview,
 }
 
 impl Plugin {
@@ -63,6 +64,7 @@ impl Plugin {
             events: RwLock::new(VecDeque::new()),
             ingested: RwLock::new(0),
             deliveries: assistant::Deliveries::default(),
+            overview: assistant::Overview::default(),
         })
     }
 
@@ -114,6 +116,7 @@ impl Plugin {
                     None => json!({"config": assistant::load(&base)}),
                 })
             }
+            "rpc.overview" => Ok(self.overview.read(self.context().host_api)),
             "rpc.targets" => Ok(assistant::targets(self.context().host_api.as_ref())),
             "rpc.deliver" => {
                 let config = assistant::load(&plugin_directory()?);

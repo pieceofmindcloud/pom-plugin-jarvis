@@ -35,6 +35,8 @@ const WHISPER_FILE: &str = "voice.json";
 const MAX_WORDS: usize = 8;
 const MAX_VARIANTS: usize = 32;
 const MAX_TEXT: usize = 16_000;
+const MAX_ROUTINES: usize = 32;
+const MAX_STEPS: usize = 8;
 /// A tool call may take up to 10 s on the node; a little more here.
 const CALL_TIMEOUT: Duration = Duration::from_secs(12);
 /// The type of the event a `plugin` target receives.
@@ -91,13 +93,54 @@ fn text(value: &Value, max: usize) -> String {
         .collect()
 }
 
-/// The settings, validated: what is invalid falls back to the default.
-pub fn sanitize(value: &Value) -> Value {
-    let kind = value["target"]["kind"]
+/// A target, validated: what is invalid falls back to the Chat.
+fn sanitize_target(target: &Value) -> Value {
+    let kind = target["kind"]
         .as_str()
         .filter(|kind| matches!(*kind, "chat" | "harness" | "plugin" | "tool"))
         .unwrap_or("chat");
-    let agent = slug(&value["target"]["agent"], 32);
+    let agent = slug(&target["agent"], 32);
+    json!({
+        "kind": kind,
+        "code": slug(&target["code"], 64),
+        "tool": slug(&target["tool"], 48),
+        "argument": slug(&target["argument"], 64),
+        "agent": if agent.is_empty() { "pi".to_owned() } else { agent },
+        "chat_model": text(&target["chat_model"], 128),
+    })
+}
+
+/// The routines: a spoken phrase ("bom dia") that runs a list of steps, each
+/// a text sent to a target of its own, instead of the default target.
+fn sanitize_routines(value: &Value) -> Vec<Value> {
+    value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .take(MAX_ROUTINES)
+        .map(|routine| {
+            let steps: Vec<Value> = routine["steps"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .take(MAX_STEPS)
+                .map(|step| json!({"target": sanitize_target(&step["target"]), "text": text(&step["text"], 4000)}))
+                .collect();
+            json!({
+                "id": slug(&routine["id"], 40),
+                "name": text(&routine["name"], 80),
+                "enabled": routine["enabled"].as_bool().unwrap_or(true),
+                "phrases": clean_words(&routine["phrases"], MAX_WORDS),
+                "reply": text(&routine["reply"], 400),
+                "steps": steps,
+            })
+        })
+        .filter(|routine| routine["phrases"].as_array().is_some_and(|p| !p.is_empty()))
+        .collect()
+}
+
+/// The settings, validated: what is invalid falls back to the default.
+pub fn sanitize(value: &Value) -> Value {
     json!({
         "enabled": value["enabled"].as_bool().unwrap_or(true),
         "wake_words": clean_words(&value["wake_words"], MAX_WORDS),
@@ -117,14 +160,8 @@ pub fn sanitize(value: &Value) -> Value {
         // After a reply it keeps listening without the wake word this long
         // (seconds; 0 turns the conversation off).
         "follow_up_s": value["follow_up_s"].as_u64().unwrap_or(8).min(60),
-        "target": {
-            "kind": kind,
-            "code": slug(&value["target"]["code"], 64),
-            "tool": slug(&value["target"]["tool"], 48),
-            "argument": slug(&value["target"]["argument"], 64),
-            "agent": if agent.is_empty() { "pi".to_owned() } else { agent },
-            "chat_model": text(&value["target"]["chat_model"], 128),
-        },
+        "target": sanitize_target(&value["target"]),
+        "routines": sanitize_routines(&value["routines"]),
     })
 }
 
@@ -269,7 +306,14 @@ pub fn delivery(config: &Value, command: &Value) -> Result<(&'static str, Value)
     if text.trim().is_empty() {
         return Err("the command is empty".into());
     }
-    let target = &config["target"];
+    // A routine's step names its own target; a plain command takes the default.
+    let own;
+    let target = if command["target"].is_object() {
+        own = sanitize_target(&command["target"]);
+        &own
+    } else {
+        &config["target"]
+    };
     let code = target["code"].as_str().unwrap_or_default();
     let tool = target["tool"].as_str().unwrap_or_default();
     match target["kind"].as_str() {
@@ -361,7 +405,11 @@ impl Deliveries {
             *next
         };
         let recent = Arc::clone(&self.recent);
-        let target = config["target"].clone();
+        let target = if command["target"].is_object() {
+            sanitize_target(&command["target"])
+        } else {
+            config["target"].clone()
+        };
         Self::put(&recent, id, json!({"state": "sending", "target": target}));
         std::thread::Builder::new()
             .name(format!("pom-plugin-{}-deliver", crate::PLUGIN_CODE))
@@ -380,6 +428,134 @@ impl Deliveries {
             .map_err(|e| e.to_string())?;
         Ok(id)
     }
+}
+
+/// How many items a `list_*` tool's result holds: a JSON array, or the one
+/// array of a JSON object (`{"agents": [...]}`), else the non-empty lines.
+pub fn count_items(result: &str) -> Option<u64> {
+    let trimmed = result.trim();
+    if trimmed.is_empty() {
+        return Some(0);
+    }
+    match serde_json::from_str::<Value>(trimmed) {
+        Ok(Value::Array(items)) => Some(items.len() as u64),
+        Ok(Value::Object(map)) => {
+            let arrays: Vec<&Vec<Value>> = map.values().filter_map(Value::as_array).collect();
+            (arrays.len() == 1).then(|| arrays[0].len() as u64)
+        }
+        Ok(_) => None,
+        Err(_) => Some(trimmed.lines().filter(|l| !l.trim().is_empty()).count() as u64),
+    }
+}
+
+/// The counters of the home screen: for each plugin of this machine with a
+/// `list_*` MCP tool (the Harness's `list_agents`, OpenMausBot's
+/// `list_bots`), how many items it lists. Refreshed on a thread (tool calls
+/// take seconds, an RPC answers at once); the screen reads the last one.
+#[derive(Default, Clone)]
+pub struct Overview {
+    last: Arc<Mutex<Value>>,
+    busy: Arc<Mutex<bool>>,
+}
+
+/// Which `list_*` tool counts a plugin, the first one found in this order.
+const COUNTED: &[&str] = &[
+    "list_agents",
+    "list_bots",
+    "list_sessions",
+    "list_models",
+    "list_rooms",
+];
+
+impl Overview {
+    pub fn read(&self, api: Option<HostApi>) -> Value {
+        let last = self
+            .last
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        if let Some(api) = api {
+            let mut busy = self.busy.lock().unwrap_or_else(PoisonError::into_inner);
+            if !*busy {
+                *busy = true;
+                let (store, flag) = (Arc::clone(&self.last), Arc::clone(&self.busy));
+                let spawned = std::thread::Builder::new()
+                    .name(format!("pom-plugin-{}-overview", crate::PLUGIN_CODE))
+                    .spawn(move || {
+                        let value = Self::collect(&api);
+                        *store.lock().unwrap_or_else(PoisonError::into_inner) = value;
+                        *flag.lock().unwrap_or_else(PoisonError::into_inner) = false;
+                    });
+                if spawned.is_err() {
+                    *busy = false;
+                }
+            }
+        }
+        if last.is_null() {
+            json!({"counters": [], "loading": true})
+        } else {
+            last
+        }
+    }
+
+    fn collect(api: &HostApi) -> Value {
+        let plugins = host_call(api, "GET", "/plugins", None).unwrap_or(Value::Null);
+        let tools = host_call(api, "GET", "/tools", None).unwrap_or(Value::Null);
+        let mut counters = Vec::new();
+        for group in tools["groups"].as_array().into_iter().flatten() {
+            let code = group["code"].as_str().unwrap_or_default();
+            if code.is_empty() || code == crate::PLUGIN_CODE {
+                continue;
+            }
+            let names: Vec<&str> = group["tools"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|t| t["name"].as_str())
+                .collect();
+            let Some(tool) = COUNTED.iter().find(|wanted| names.contains(wanted)) else {
+                continue;
+            };
+            let what = tool.trim_start_matches("list_");
+            let reply = host_call(
+                api,
+                "POST",
+                "/tools/call",
+                Some(&json!({"name": format!("{code}.{tool}"), "arguments": {}})),
+            );
+            let count = match &reply {
+                Ok(reply) if reply["is_error"] != true => count_items(&result_text_full(reply)),
+                _ => None,
+            };
+            counters.push(json!({"code": code, "what": what, "count": count}));
+        }
+        let installed = plugins["plugins"].as_array().map(Vec::len).unwrap_or(0);
+        let running = plugins["plugins"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|p| p["running"] == true)
+            .count();
+        json!({"counters": counters, "plugins": installed, "running": running, "at": now_seconds()})
+    }
+}
+
+fn now_seconds() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or_default()
+}
+
+/// The whole text of a tool's result, for counting (not cut like `result_text`).
+fn result_text_full(reply: &Value) -> String {
+    reply["content"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|part| part["text"].as_str())
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 #[cfg(test)]
@@ -482,6 +658,50 @@ mod tests {
         assert_eq!(body["arguments"]["message"], "fix the build");
         assert!(delivery(&event, &json!({"text": "  "})).is_err());
         assert!(delivery(&sanitize(&Value::Null), &command).is_err());
+    }
+
+    #[test]
+    fn a_routine_step_goes_to_its_own_target() {
+        let config = sanitize(&json!({
+            "target": {"kind": "chat"},
+            "routines": [
+                {"id": "morning", "name": "Bom dia", "phrases": ["bom dia"], "steps": [
+                    {"target": {"kind": "tool", "code": "openmausbot", "tool": "send_message", "argument": "message"}, "text": "Resumo do dia"},
+                    {"target": {"kind": "harness", "agent": "pi"}, "text": "Verifique os builds"}
+                ]},
+                {"name": "no phrase", "steps": []}
+            ]
+        }));
+        let routines = config["routines"].as_array().unwrap();
+        assert_eq!(routines.len(), 1);
+        let step = &routines[0]["steps"][0];
+        let command = json!({"text": step["text"], "target": step["target"]});
+        let (path, body) = delivery(&config, &command).unwrap();
+        assert_eq!(path, "/tools/call");
+        assert_eq!(body["name"], "openmausbot.send_message");
+        assert_eq!(body["arguments"]["message"], "Resumo do dia");
+        let step = &routines[0]["steps"][1];
+        let (_, body) = delivery(
+            &config,
+            &json!({"text": step["text"], "target": step["target"]}),
+        )
+        .unwrap();
+        assert_eq!(
+            body["arguments"],
+            json!({"kind": "pi", "task": "Verifique os builds"})
+        );
+    }
+
+    #[test]
+    fn a_list_result_is_counted() {
+        assert_eq!(
+            count_items(r#"{"agents":[{"id":"pi-1"},{"id":"pi-2"}]}"#),
+            Some(2)
+        );
+        assert_eq!(count_items("[1,2,3]"), Some(3));
+        assert_eq!(count_items("bot-a\nbot-b\n\n"), Some(2));
+        assert_eq!(count_items(""), Some(0));
+        assert_eq!(count_items(r#"{"a":[],"b":[]}"#), None);
     }
 
     #[test]

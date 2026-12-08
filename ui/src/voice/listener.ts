@@ -29,7 +29,15 @@ export type VoiceSettings = {
 
 export type VoiceState = "off" | "listening" | "heard" | "recording" | "transcribing" | "error";
 
-export type Command = { text: string; wake_word: string; language: string; duration: number; at: string };
+export type Command = {
+  text: string;
+  wake_word: string;
+  language: string;
+  duration: number;
+  at: string;
+  /** A routine step's own target (`rpc.deliver`); none takes the default one. */
+  target?: import("./assistant").Target;
+};
 
 type Transcribe = (file: Blob, model: string, language: string) => Promise<Transcript>;
 
