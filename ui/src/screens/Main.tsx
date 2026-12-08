@@ -7,6 +7,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  hostVersion,
   assistantSupported,
   audioModels,
   chatModels,
@@ -272,7 +273,8 @@ export function Main() {
               </select>
             </label>
 
-            {config.target.kind === "chat" ? (
+            {/* from host 14 the turn goes to the Chat itself, with its own model */}
+            {config.target.kind === "chat" && hostVersion() < 14 ? (
               <label className="pb-field">
                 <span>{t("settings.chatModel")}</span>
                 <select className="pb-input" value={config.target.chat_model} onChange={(e) => changeTarget({ chat_model: e.target.value })}>

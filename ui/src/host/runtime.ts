@@ -103,7 +103,10 @@ type ScopedApi = {
   };
   /** Host version 11 (`send`) and 12 (`ask`): the POM Chat. */
   chat?: {
-    send: (text: string, options?: { submit?: boolean }) => void;
+    /** Host version 14: a submitted text resolves with the Chat's reply; before, nothing. */
+    send: (text: string, options?: { submit?: boolean; instruction?: string }) => Promise<ChatReply> | void;
+    /** Host version 14: the Chat answered again after an event of a conversation this plugin spoke in. */
+    onReply?: (handler: (reply: ChatReply) => void) => () => void;
     ask?: (text: string, options?: { model?: string; system?: string; signal?: AbortSignal }) => Promise<ChatAnswer>;
   };
   /** Host version 12: which tab of the browser listens to the microphone. */
@@ -340,6 +343,30 @@ export function transcribe(file: Blob, model: string, language = ""): Promise<Tr
 }
 
 /** Asks the network's model and waits for the reply, without the Chat screen (host version 12). */
+/** The Chat's reply to a turn (host version 14). */
+export type ChatReply = { text: string; error?: string; followUp?: boolean };
+
+/**
+ * Sends `text` as a turn of the POM Chat, the open conversation with its
+ * plugin tools and events, and resolves with the reply (host version 14).
+ */
+export async function chatSend(text: string, instruction?: string): Promise<string> {
+  const api = scoped();
+  if (hostVersion() < 14 || typeof api?.chat?.send !== "function") {
+    throw new Error("this POM version cannot hand a reply back from the Chat (needs host version 14)");
+  }
+  const reply = await api.chat.send(text, { submit: true, ...(instruction ? { instruction } : {}) });
+  if (!reply) throw new Error("the Chat gave no reply");
+  if (reply.error && !reply.text) throw new Error(reply.error);
+  return reply.text;
+}
+
+/** The Chat's later replies in a conversation Jarvis spoke in; nothing on an older host. */
+export function onChatReply(handler: (reply: ChatReply) => void): () => void {
+  const api = scoped();
+  return typeof api?.chat?.onReply === "function" ? api.chat.onReply(handler) : () => {};
+}
+
 export function chatAsk(text: string, options: { model?: string; system?: string; signal?: AbortSignal } = {}): Promise<ChatAnswer> {
   const api = scoped();
   if (typeof api?.chat?.ask !== "function") {

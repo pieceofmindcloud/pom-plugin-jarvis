@@ -16,7 +16,10 @@ import {
   assistantSupported,
   audioModels,
   chatAsk,
+  chatSend,
+  hostVersion,
   networkSynthesize,
+  onChatReply,
   onPomEvent,
   rpc,
   transcribe,
@@ -92,7 +95,13 @@ function update(change: Partial<EngineState>) {
 
 const assistant = new Assistant({
   transcribe,
-  ask: (text, options) => chatAsk(text, options),
+  // The POM Chat itself (host 14): the open conversation, with its plugin
+  // tools (`@harness` starts an agent) and events. An older POM answers
+  // without the Chat screen and without tools (`chat.ask`).
+  ask: async (text, options) =>
+    hostVersion() >= 14
+      ? { text: await chatSend(text, options.system), model: "", session: "" }
+      : chatAsk(text, options),
   deliver,
   speak: (words, onLevel) =>
     say(spokenText(words, translate("say.code")), {
@@ -154,6 +163,10 @@ function start() {
     else if (message.type === "phase?") channel?.post({ type: "phase", phase: state.phase, detail: state.detail });
     else if (message.type === "say" && state.leading) void assistant.say(message.text);
   });
+  // The Chat answered an event of a conversation Jarvis spoke in (an agent finished).
+  const stopReplies = onChatReply((reply) => {
+    if (state.leading && !state.paused && reply.text.trim()) void assistant.say(reply.text);
+  });
   // A plugin of this machine asks the assistant to say something.
   const stopSay = onPomEvent("plugin.message", (event) => {
     const payload = event.payload as { type?: string; payload?: { text?: unknown } };
@@ -168,6 +181,7 @@ function start() {
     clearInterval(timer);
     leader.unsubscribe();
     stopSay();
+    stopReplies();
     window.removeEventListener("keydown", onKey);
     channel?.close();
     channel = null;

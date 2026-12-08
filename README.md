@@ -15,10 +15,14 @@ screen (`shell.overlay`). The three slots share one assistant
 (`ui/src/screens/engine.ts`). It talks as a conversation: after a reply it
 keeps listening without the wake word (`follow_up_s`), it hears a new command
 while it speaks (ending the sentence under way, then answering the new one),
-and it asks the Chat for short spoken replies (`brief`, `instructions`, sent
-as `chat.ask`'s `system`). It transcribes through the
-network's Whisper model (`audio.transcribe`), asks the Chat without its screen
-(`chat.ask`) and speaks with a voice of the network (`pom-plugin-tts`, Kokoro
+and it asks for short spoken replies (`brief`, `instructions`). It transcribes
+through the network's Whisper model (`audio.transcribe`) and sends the command
+to the POM Chat itself (host SDK 14 `chat.send`, which resolves with the
+reply): the open conversation, with its model, its plugin tools (the model
+opens the Harness to start an agent) and its events; `chat.onReply` brings
+the Chat's later answers to that conversation's events (an agent finished),
+which it speaks too. An older POM is asked without the Chat screen and
+without tools (`chat.ask`). It speaks with a voice of the network (`pom-plugin-tts`, Kokoro
 or Piper, host SDK 13 `speech.speak`) or, without one, the browser's
 `speechSynthesis`. The library keeps the settings and delivers a
 command to another plugin through the node's `host_api`.

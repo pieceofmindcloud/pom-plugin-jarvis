@@ -41,8 +41,10 @@ on the network's Whisper model and never kept.
 - **Wake words** and **Your voice**: say the word three times and Jarvis
   remembers how Whisper spells it for your voice, which helps with names
   Whisper writes differently.
-- **Where a command goes**: the **Chat** (the answer is spoken, and the
-  conversation stays in the Chat history as "jarvis: voice"), the **Harness**
+- **Where a command goes**: the **Chat** (the command goes to the open
+  conversation of the Chat, which can use its plugins: ask it to start an
+  agent in the Harness, and it says when the agent finishes; the answer is
+  spoken), the **Harness**
   (each command starts an agent with it as the task), another plugin's event
   (`jarvis.command`) or one of its tools.
 - **Conversation**: ask the model for short replies (one or two spoken
