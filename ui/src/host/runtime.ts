@@ -108,6 +108,11 @@ type ScopedApi = {
   };
   /** Host version 12: which tab of the browser listens to the microphone. */
   voice?: { leader: (onChange?: (leading: boolean) => void) => { leading: boolean; unsubscribe: () => void } };
+  /** Host version 13: the network's text to speech voices. */
+  speech?: {
+    voices: () => Promise<NetworkVoice[]>;
+    speak: (text: string, options: { voice: string; speed?: number; signal?: AbortSignal }) => Promise<Blob>;
+  };
 };
 
 export type Transcript = { text: string; language: string; duration: number };
@@ -363,4 +368,27 @@ export function voiceLeader(onChange: (leading: boolean) => void): { leading: bo
 /** Whether the host offers what the assistant needs (version 12). */
 export function assistantSupported(): boolean {
   return hostVersion() >= 12;
+}
+
+/** A voice of the network (`pom-plugin-tts`): `id` is `<engine>:<name>`. */
+export type NetworkVoice = { id: string; engine: string; name: string; lang: string; gender: string; machines: string[] };
+
+/** The network's voices (host version 13); empty on an older host or a failure. */
+export async function networkVoices(): Promise<NetworkVoice[]> {
+  const api = scoped();
+  if (typeof api?.speech?.voices !== "function") return [];
+  try {
+    return await api.speech.voices();
+  } catch {
+    return [];
+  }
+}
+
+/** The host's text to speech (version 13), or `undefined` when it has none. */
+export function networkSynthesize():
+  | ((text: string, options: { voice: string; speed: number; signal: AbortSignal }) => Promise<Blob>)
+  | undefined {
+  const api = scoped();
+  const speech = api?.speech;
+  return typeof speech?.speak === "function" ? (text, options) => speech.speak(text, options) : undefined;
 }

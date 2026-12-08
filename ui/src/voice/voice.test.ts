@@ -41,3 +41,88 @@ test("Whisper's silence marks are not commands", () => {
   for (const mark of ["[BLANK_AUDIO]", "(silêncio)", "[Música]", " (music) "]) assert.ok(isSilenceMark(mark), mark);
   assert.ok(!isSilenceMark("toque uma música"));
 });
+
+import { isNetworkVoice, networkSpeak, parts, type Speech } from "./speak";
+
+test("a network voice is told from a browser voice by its engine", () => {
+  assert.equal(isNetworkVoice("kokoro:pf_dora"), true);
+  assert.equal(isNetworkVoice("piper:pt_BR-faber-medium"), true);
+  assert.equal(isNetworkVoice("urn:moz-tts:speechd:Portuguese"), false);
+  assert.equal(isNetworkVoice(""), false);
+});
+
+test("text is cut into parts, the first one short", () => {
+  const text = "Primeira frase curta. " + "Uma frase mais longa que vem depois. ".repeat(20);
+  const list = parts(text, 400, 60);
+  assert.ok(list[0].length <= 60);
+  assert.ok(list.slice(1).every((p) => p.length <= 400));
+  assert.equal(list.join(" ").replace(/\s+/g, " "), text.trim().replace(/\s+/g, " "));
+});
+
+const played = (log: string[]) => (wav: Blob): Speech => {
+  const done = wav.text().then((t) => void log.push(`play ${t}`));
+  return { done, stop: () => log.push("stop") };
+};
+
+test("the network speaks every part in order", async () => {
+  const log: string[] = [];
+  const speech = networkSpeak("Um. Dois.", {
+    voice: "kokoro:pf_dora",
+    rate: 1,
+    lang: "pt-BR",
+    synthesize: async (text) => {
+      log.push(`ask ${text}`);
+      return new Blob([text]);
+    },
+    play: played(log),
+  });
+  await speech.done;
+  assert.deepEqual(log.filter((l) => l.startsWith("play")), ["play Um. Dois."]);
+});
+
+test("a network failure before any word falls back to the browser", async () => {
+  const log: string[] = [];
+  const speech = networkSpeak("Olá.", {
+    voice: "kokoro:pf_dora",
+    rate: 1,
+    lang: "pt-BR",
+    synthesize: async () => {
+      throw new Error("no machine offers the voice");
+    },
+    play: played(log),
+    fallback: (text) => {
+      log.push(`browser ${text}`);
+      return { done: Promise.resolve(), stop: () => {} };
+    },
+  });
+  await speech.done;
+  assert.deepEqual(log, ["browser Olá."]);
+});
+
+test("stopping aborts the network call", async () => {
+  let aborted = false;
+  const speech = networkSpeak("Olá.", {
+    voice: "piper:x",
+    rate: 1,
+    lang: "pt-BR",
+    synthesize: (_text, { signal }) =>
+      new Promise((_resolve, reject) => {
+        signal.addEventListener("abort", () => {
+          aborted = true;
+          reject(new Error("aborted"));
+        });
+      }),
+    play: played([]),
+  });
+  speech.stop();
+  await speech.done;
+  assert.equal(aborted, true);
+});
+
+test("captions Whisper writes for noise are not a command", () => {
+  for (const mark of ["[MÚSICA DE FUNDO]", "[BLANK_AUDIO]", " (risos) ", "♪ ♪", "*suspiro*", "[música]."]) {
+    assert.equal(isSilenceMark(mark), true, mark);
+  }
+  assert.equal(isSilenceMark("que horas são?"), false);
+  assert.equal(isSilenceMark("[música] que horas são?"), false);
+});

@@ -197,9 +197,13 @@ export class VoiceListener {
   }
 }
 
-/** Whisper writes these for silence or noise; they are not a command. */
+/**
+ * Whisper writes captions for silence or noise (`[MÚSICA DE FUNDO]`,
+ * `(risos)`, `♪`); text made only of them is not a command.
+ */
 export function isSilenceMark(text: string): boolean {
-  return /^[\s[(]*(blank_audio|silence|music|m[uú]sica|sil[eê]ncio|inaudible|noise)[\s\])]*\.?$/i.test(text.trim());
+  const rest = text.replace(/\[[^\]]*\]?|\([^)]*\)?|[♪♫]|\*[^*\s]+\*/g, " ");
+  return !/[\p{L}\p{N}]/u.test(rest);
 }
 
 /** One take of the enrollment: records until a silence after speech, at most `max_s`. */

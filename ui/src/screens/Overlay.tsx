@@ -15,6 +15,7 @@ import {
   assistantSupported,
   audioModels,
   chatAsk,
+  networkSynthesize,
   onPomEvent,
   rpc,
   transcribe,
@@ -24,7 +25,7 @@ import {
 } from "../host/runtime";
 import { Assistant, type Config, type Delivered } from "../voice/assistant";
 import { openChannel, type Phase } from "../voice/channel";
-import { speak, spokenText } from "../voice/speak";
+import { say, spokenText } from "../voice/speak";
 import type { Command } from "../voice/listener";
 import { Waves } from "./Waves";
 
@@ -87,11 +88,12 @@ export function Overlay() {
         ask: chatAsk,
         deliver,
         speak: (words, onLevel) =>
-          speak(spokenText(words, tRef.current("say.code")), {
+          say(spokenText(words, tRef.current("say.code")), {
             voice: configRef.current?.voice ?? "",
             rate: configRef.current?.rate ?? 1,
             lang: langRef.current,
             onLevel,
+            synthesize: networkSynthesize(),
           }),
         onPhase: (next, line, shown) => {
           setPhase(next);

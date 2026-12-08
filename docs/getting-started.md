@@ -37,8 +37,10 @@ on the network's Whisper model and never kept.
   conversation stays in the Chat history as "jarvis: voice"), the **Harness**
   (each command starts an agent with it as the task), another plugin's event
   (`jarvis.command`) or one of its tools.
-- **Voice**: the voices of this browser and system, and the speed. Until a
-  text to speech plugin serves voices to the network, they are the browser's.
+- **Voice**: a voice of the network (Kokoro or Piper, served by the Text to
+  Speech plugin on any machine) or one of this browser's, and the speed. A
+  network voice sounds the same everywhere; when the network cannot speak
+  the browser's voice says the reply instead.
 
 ## For plugin authors
 

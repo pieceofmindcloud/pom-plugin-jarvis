@@ -62,10 +62,12 @@
   "settings.tool": "Tool",
   "settings.voice": "Voice",
   "settings.voiceAuto": "The first voice of the language",
-  "settings.voiceHint": "The voices this browser and system offer; they differ between machines.",
+  "settings.voiceHint": "A network voice (Kokoro or Piper, from the Text to Speech plugin) sounds the same on every machine; the browser's voice is used when the network has none.",
   "settings.voiceSample": "Hello, I am {word}. Say my name when you need me.",
-  "settings.voiceSubtitle": "How Jarvis answers. Until a text-to-speech plugin serves voices to the network, it uses this browser's voices.",
+  "settings.voiceSubtitle": "How Jarvis answers: with a voice of the network when the Text to Speech plugin serves one, else with this browser's voices.",
   "settings.voiceTitle": "Voice",
   "settings.wakeWords": "Wake words",
-  "settings.wakeWordsHint": "Comma separated. A name of two or three syllables works best."
+  "settings.wakeWordsHint": "Comma separated. A name of two or three syllables works best.",
+  "settings.voiceNetwork": "Network voices (Text to Speech)",
+  "settings.voiceBrowser": "This browser's voices"
 }

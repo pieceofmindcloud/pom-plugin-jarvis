@@ -11,8 +11,9 @@ The browser does the listening, thinking and speaking: the overlay claims the
 POM's `shell.overlay` slot (host SDK 12) and draws itself over every screen,
 in the one tab that leads (`voice.leader`). It transcribes through the
 network's Whisper model (`audio.transcribe`), asks the Chat without its screen
-(`chat.ask`) and speaks with the browser's `speechSynthesis` until
-`pom-plugin-tts` serves voices. The library keeps the settings and delivers a
+(`chat.ask`) and speaks with a voice of the network (`pom-plugin-tts`, Kokoro
+or Piper, host SDK 13 `speech.speak`) or, without one, the browser's
+`speechSynthesis`. The library keeps the settings and delivers a
 command to another plugin through the node's `host_api`.
 
 ## Layout

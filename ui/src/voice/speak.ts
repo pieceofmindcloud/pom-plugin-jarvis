@@ -1,9 +1,11 @@
 /**
- * The assistant's voice. Until `pom-plugin-tts` serves voices to the network
- * this is the browser's own speech (`speechSynthesis`): the voices of the
- * system, chosen by name, the language of the reply otherwise. Text is
- * spoken sentence by sentence (Chrome stops a long utterance after about 15
- * seconds), and every word boundary is a pulse the waves follow.
+ * The assistant's voice: a voice of the network (`pom-plugin-tts`, Kokoro or
+ * Piper, through the host's `speech.speak`, SDK 13) when the chosen voice is
+ * one (`kokoro:..`, `piper:..`), else the browser's own speech
+ * (`speechSynthesis`): the voices of the system, chosen by name, the
+ * language of the reply otherwise. Text is spoken sentence by sentence
+ * (Chrome stops a long utterance after about 15 seconds; the network speaks
+ * the next part while this one plays), and the waves follow its loudness.
  */
 
 export type SpeakOptions = {
@@ -113,4 +115,143 @@ export function speak(text: string, options: SpeakOptions): Speech {
       speechSynthesis.cancel();
     },
   };
+}
+
+/** Whether `voice` names a voice of the network rather than of the browser. */
+export function isNetworkVoice(voice: string): boolean {
+  return /^(kokoro|piper):/.test(voice);
+}
+
+/** Text to WAV through the network (the host's `speech.speak`). */
+export type Synthesize = (text: string, options: { voice: string; speed: number; signal: AbortSignal }) => Promise<Blob>;
+
+/** Plays one WAV; `done` resolves when it ends, fails or is stopped. */
+export type Play = (wav: Blob, onLevel: (level: number) => void) => Speech;
+
+/** Sentences joined into parts of up to `max` characters, the first one short so the voice starts soon. */
+export function parts(text: string, max = 400, first = 160): string[] {
+  const out: string[] = [];
+  let current = "";
+  for (const sentence of sentences(text, first)) {
+    const limit = out.length === 0 ? first : max;
+    if (current && current.length + 1 + sentence.length > limit) {
+      out.push(current);
+      current = sentence;
+    } else {
+      current = current ? `${current} ${sentence}` : sentence;
+    }
+  }
+  if (current) out.push(current);
+  return out;
+}
+
+/** Plays a WAV through an `<audio>`, the loudness read by an analyser when the page allows it. */
+export function playWav(wav: Blob, onLevel: (level: number) => void): Speech {
+  const url = URL.createObjectURL(wav);
+  const audio = new Audio(url);
+  let stopped = false;
+  let frame = 0;
+  let context: AudioContext | null = null;
+  let analyser: AnalyserNode | null = null;
+  try {
+    context = new AudioContext();
+    analyser = context.createAnalyser();
+    analyser.fftSize = 512;
+    context.createMediaElementSource(audio).connect(analyser);
+    analyser.connect(context.destination);
+  } catch {
+    analyser = null;
+  }
+  const samples = new Uint8Array(analyser?.fftSize ?? 0);
+  const meter = () => {
+    if (analyser) {
+      analyser.getByteTimeDomainData(samples);
+      let peak = 0;
+      for (const v of samples) peak = Math.max(peak, Math.abs(v - 128) / 128);
+      onLevel(Math.min(1, peak * 1.6));
+    } else {
+      onLevel(audio.paused ? 0 : 0.45 + Math.random() * 0.4);
+    }
+    if (!stopped) frame = requestAnimationFrame(meter);
+  };
+  const done = new Promise<void>((resolve) => {
+    const finish = () => {
+      stopped = true;
+      cancelAnimationFrame(frame);
+      onLevel(0);
+      URL.revokeObjectURL(url);
+      void context?.close().catch(() => {});
+      resolve();
+    };
+    audio.onended = finish;
+    audio.onerror = finish;
+    audio.onpause = () => {
+      if (stopped || audio.ended) finish();
+    };
+    audio.play().then(() => (frame = requestAnimationFrame(meter)), finish);
+  });
+  return {
+    done,
+    stop: () => {
+      stopped = true;
+      audio.pause();
+    },
+  };
+}
+
+/**
+ * Speaks with a voice of the network: part by part, the next part asked
+ * while this one plays. When the network fails before a word was heard the
+ * browser's voice says it all instead; a later failure ends the speech.
+ */
+export function networkSpeak(
+  text: string,
+  options: SpeakOptions & { synthesize: Synthesize; play?: Play; fallback?: (text: string) => Speech },
+): Speech {
+  const queue = parts(text);
+  if (queue.length === 0) return { done: Promise.resolve(), stop: () => {} };
+  const abort = new AbortController();
+  const play = options.play ?? playWav;
+  const onLevel = options.onLevel ?? (() => {});
+  let current: Speech | null = null;
+  let stopped = false;
+  const ask = (part: string) =>
+    options.synthesize(part, { voice: options.voice, speed: options.rate, signal: abort.signal });
+  const done = (async () => {
+    let next: Promise<Blob> | null = ask(queue[0]);
+    for (let at = 0; at < queue.length && next && !stopped; at += 1) {
+      let wav: Blob;
+      try {
+        wav = await next;
+      } catch {
+        if (at === 0 && !stopped && options.fallback) {
+          current = options.fallback(queue.join(" "));
+          await current.done;
+        }
+        return;
+      }
+      next = at + 1 < queue.length ? ask(queue[at + 1]) : null;
+      next?.catch(() => {});
+      if (stopped) return;
+      current = play(wav, onLevel);
+      await current.done;
+    }
+  })();
+  return {
+    done,
+    stop: () => {
+      stopped = true;
+      abort.abort();
+      current?.stop();
+    },
+  };
+}
+
+/** Speaks with the chosen voice: the network's when it names one and the host can, else the browser's. */
+export function say(text: string, options: SpeakOptions & { synthesize?: Synthesize }): Speech {
+  if (options.synthesize && isNetworkVoice(options.voice)) {
+    const browser = { ...options, voice: "" };
+    return networkSpeak(text, { ...options, synthesize: options.synthesize, fallback: (rest) => speak(rest, browser) });
+  }
+  return speak(text, options);
 }

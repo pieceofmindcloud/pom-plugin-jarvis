@@ -6,13 +6,24 @@
  * the channel, and it reports its phase back for the badge here.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { assistantSupported, audioModels, chatModels, rpc, transcribe, ui, usePluginI18n } from "../host/runtime";
+import {
+  assistantSupported,
+  audioModels,
+  chatModels,
+  networkSynthesize,
+  networkVoices,
+  rpc,
+  transcribe,
+  ui,
+  usePluginI18n,
+  type NetworkVoice,
+} from "../host/runtime";
 import { useScreenReady } from "../host/ready";
 import { encodeWav } from "../voice/audio";
 import type { Config, Target } from "../voice/assistant";
 import { openChannel, type Phase } from "../voice/channel";
 import { recordTake } from "../voice/listener";
-import { browserVoices, speak } from "../voice/speak";
+import { browserVoices, say } from "../voice/speak";
 import { variantsFrom } from "../voice/wake";
 
 type PluginTarget = {
@@ -42,6 +53,7 @@ export function Main() {
   const [plugins, setPlugins] = useState<PluginTarget[]>([]);
   const [harness, setHarness] = useState(false);
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>(browserVoices);
+  const [network, setNetwork] = useState<NetworkVoice[]>([]);
   const [phase, setPhase] = useState<Phase>("off");
   const [saved, setSaved] = useState(true);
   const [takes, setTakes] = useState<string[] | null>(null);
@@ -65,6 +77,7 @@ export function Main() {
     );
     audioModels().then(setModels, (e) => setError(e instanceof Error ? e.message : String(e)));
     chatModels().then(setLlms, () => {});
+    networkVoices().then(setNetwork, () => {});
     channel.current = openChannel((message) => {
       if (message.type === "phase") setPhase(message.phase);
     });
@@ -126,10 +139,11 @@ export function Main() {
 
   const testVoice = () => {
     if (!config) return;
-    speak(t("settings.voiceSample", { word: config.wake_words[0] ?? "Jarvis" }), {
+    say(t("settings.voiceSample", { word: config.wake_words[0] ?? "Jarvis" }), {
       voice: config.voice,
       rate: config.rate,
       lang: config.language || locale || "en",
+      synthesize: networkSynthesize(),
     });
   };
 
@@ -150,6 +164,7 @@ export function Main() {
   const others = plugins.filter((p) => p.code !== "harness");
   const lang = (config.language || locale || "").toLowerCase().split("-")[0];
   const shownVoices = voices.filter((v) => !lang || v.lang.toLowerCase().startsWith(lang));
+  const shownNetwork = network.filter((v) => !lang || v.lang.toLowerCase().startsWith(lang) || v.id === config.voice);
 
   return (
     <div className="pb-page">
@@ -315,9 +330,18 @@ export function Main() {
               <span>{t("settings.voice")}</span>
               <select className="pb-input" value={config.voice} onChange={(e) => change({ voice: e.target.value })}>
                 <option value="">{t("settings.voiceAuto")}</option>
-                {shownVoices.map((v) => (
-                  <option key={v.voiceURI} value={v.voiceURI}>{`${v.name} (${v.lang})`}</option>
-                ))}
+                {shownNetwork.length > 0 ? (
+                  <optgroup label={t("settings.voiceNetwork")}>
+                    {shownNetwork.map((v) => (
+                      <option key={v.id} value={v.id}>{`${v.name} (${v.lang}, ${v.engine})`}</option>
+                    ))}
+                  </optgroup>
+                ) : null}
+                <optgroup label={t("settings.voiceBrowser")}>
+                  {shownVoices.map((v) => (
+                    <option key={v.voiceURI} value={v.voiceURI}>{`${v.name} (${v.lang})`}</option>
+                  ))}
+                </optgroup>
               </select>
               <small>{t("settings.voiceHint")}</small>
             </label>

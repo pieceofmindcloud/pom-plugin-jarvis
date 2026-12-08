@@ -62,10 +62,12 @@
   "settings.tool": "Ferramenta",
   "settings.voice": "Voz",
   "settings.voiceAuto": "A primeira voz do idioma",
-  "settings.voiceHint": "As vozes que este navegador e o sistema oferecem; mudam de uma máquina para outra.",
+  "settings.voiceHint": "Uma voz da rede (Kokoro ou Piper, do plugin Text to Speech) soa igual em toda máquina; a voz do navegador é usada quando a rede não tem nenhuma.",
   "settings.voiceSample": "Olá, eu sou o {word}. Diga meu nome quando precisar.",
-  "settings.voiceSubtitle": "Como o Jarvis responde. Até um plugin de texto para fala servir vozes à rede, ele usa as vozes deste navegador.",
+  "settings.voiceSubtitle": "Como o Jarvis responde: com uma voz da rede quando o plugin Text to Speech serve uma, senão com as vozes deste navegador.",
   "settings.voiceTitle": "Voz",
   "settings.wakeWords": "Palavras de ativação",
-  "settings.wakeWordsHint": "Separadas por vírgula. Um nome de duas ou três sílabas funciona melhor."
+  "settings.wakeWordsHint": "Separadas por vírgula. Um nome de duas ou três sílabas funciona melhor.",
+  "settings.voiceNetwork": "Vozes da rede (Text to Speech)",
+  "settings.voiceBrowser": "Vozes deste navegador"
 }
