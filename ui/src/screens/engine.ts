@@ -100,7 +100,7 @@ const assistant = new Assistant({
   // without the Chat screen and without tools (`chat.ask`).
   ask: async (text, options) =>
     hostVersion() >= 14
-      ? { text: await chatSend(text, options.system, options.onProgress), model: "", session: "" }
+      ? { text: await chatSend(text, options.system, options.onProgress, options.said), model: "", session: "" }
       : chatAsk(text, options),
   deliver,
   speak: (words, onLevel) =>

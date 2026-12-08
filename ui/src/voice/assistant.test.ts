@@ -365,3 +365,28 @@ test("it does not say again what it said a moment ago, and tells the model what 
   assert.equal(isRepeat("Abrindo o Harness agora.", ["Vou dar mais um tempo para o agente."]), false);
   assistant.dispose();
 });
+
+test("routines named together send what was said once, each request for the Chat's chip", async () => {
+  const asked: Array<[string, string | undefined]> = [];
+  const { assistant } = harness({
+    ask: async (text, options) => {
+      asked.push([text, options.said]);
+      return { text: "ok", model: "qwen", session: "s" };
+    },
+  });
+  const step = (text: string) => ({ target: config.target, text });
+  const routines = [
+    { id: "n", name: "Notícias", enabled: true, phrases: ["notícias"], reply: "", steps: [step("peça as notícias")] },
+    { id: "w", name: "Tempo", enabled: true, phrases: ["previsão do tempo"], reply: "", steps: [step("peça a previsão")] },
+  ];
+  assistant.configure({ ...config, routines });
+  assistant.setActive(true);
+  await settle();
+  await assistant.handle({ ...command, text: "me traga as notícias e a previsão do tempo" });
+  await settle();
+  assert.deepEqual(asked, [
+    ["peça as notícias", "me traga as notícias e a previsão do tempo"],
+    ["peça a previsão", ""],
+  ]);
+  assistant.dispose();
+});

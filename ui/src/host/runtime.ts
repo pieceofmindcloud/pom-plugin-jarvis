@@ -357,6 +357,7 @@ export async function chatSend(
   text: string,
   instruction?: string,
   onProgress?: (text: string) => void,
+  said?: string,
 ): Promise<string> {
   const api = scoped();
   if (hostVersion() < 14 || typeof api?.chat?.send !== "function") {
@@ -366,6 +367,8 @@ export async function chatSend(
     submit: true,
     ...(instruction ? { instruction } : {}),
     ...(onProgress ? { onProgress } : {}),
+    // host 15: the Chat shows what the person said, with the routine's request in a chip
+    ...(said !== undefined && hostVersion() >= 15 ? { said } : {}),
   });
   if (!reply) throw new Error("the Chat gave no reply");
   if (reply.error && !reply.text) throw new Error(reply.error);

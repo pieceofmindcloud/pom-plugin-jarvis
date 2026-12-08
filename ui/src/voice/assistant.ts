@@ -60,6 +60,12 @@ export type AskOptions = {
   signal?: AbortSignal;
   /** The reply's text so far, while it is written (the Chat, host 14). */
   onProgress?: (text: string) => void;
+  /**
+   * What the person said, when `text` is a routine's request made for them:
+   * the Chat shows this as their message and the request in a closed chip
+   * (host 15). Empty: the chip alone (a second routine of the same phrase).
+   */
+  said?: string;
 };
 
 export type AssistantDeps = {
@@ -389,10 +395,12 @@ export class Assistant {
           const routine = matchRoutine(command.text, config.routines ?? [], config.sensitivity);
           const named = routine ? [] : findRoutines(command.text, config.routines ?? [], config.sensitivity);
           if (routine) {
-            reply = await this.runRoutine(routine.routine, routine.rest, command, abort.signal);
+            reply = await this.runRoutine(routine.routine, routine.rest, command, abort.signal, { shown: false });
           } else if (named.length > 0) {
             // Several routines named in one command run at the same time; their answers are said in order.
-            const replies = await Promise.all(named.map((r) => this.runRoutine(r, "", command, abort.signal)));
+            // what was said shows once in the Chat; every routine's request goes in a chip
+            const said = { shown: false };
+            const replies = await Promise.all(named.map((r) => this.runRoutine(r, "", command, abort.signal, said)));
             reply = joinReplies(replies);
           } else if (config.target.kind === "chat") {
             const answer = await this.deps.ask(command.text, {
@@ -446,17 +454,21 @@ export class Assistant {
    * A Chat step is a Chat turn; the others go through the plugin
    * (`rpc.deliver` with the step's target). Answers what to say.
    */
-  private async runRoutine(routine: Routine, rest: string, command: Command, signal: AbortSignal): Promise<string> {
+  private async runRoutine(routine: Routine, rest: string, command: Command, signal: AbortSignal, said: { shown: boolean }): Promise<string> {
     let lastChat = "";
     const failed: string[] = [];
     for (const step of routine.steps) {
       const text = stepText(step, rest);
       if (!text) continue;
       if (step.target.kind === "chat") {
+        // the routines run together: the first request to leave carries what was said
+        const shown = said.shown;
+        said.shown = true;
         const answer = await this.deps.ask(text, {
           model: step.target.chat_model || undefined,
           system: this.config ? this.instruction(this.config) : undefined,
           signal,
+          said: shown ? "" : command.text,
         });
         lastChat = answer.text;
         continue;
