@@ -69,5 +69,14 @@
   "settings.wakeWords": "Wake words",
   "settings.wakeWordsHint": "Comma separated. A name of two or three syllables works best.",
   "settings.voiceNetwork": "Network voices (Text to Speech)",
-  "settings.voiceBrowser": "This browser's voices"
+  "settings.voiceBrowser": "This browser's voices",
+  "toolbar.elsewhere": "Jarvis listens in another tab of this browser.",
+  "say.brief": "You are Jarvis, a voice assistant. Your reply is spoken aloud: answer in the language of the question, in one or two short, direct sentences, like in a conversation. No lists, tables, code or Markdown. Give details only when asked.",
+  "settings.brief": "Ask for short replies",
+  "settings.briefHint": "Sends an instruction with every question so the model answers in one or two spoken sentences.",
+  "settings.instructions": "Own instruction",
+  "settings.instructionsHint": "Replaces the short-reply instruction. Leave empty to use it.",
+  "settings.followUp": "Keep the conversation open for {value} s",
+  "settings.followUpHint": "After a reply Jarvis keeps listening without the wake word; you can also speak while it talks: it ends the sentence and takes the new request. 0 turns it off.",
+  "settings.conversationTitle": "Conversation"
 }

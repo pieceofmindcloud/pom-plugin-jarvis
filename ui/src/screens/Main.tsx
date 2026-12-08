@@ -356,6 +356,41 @@ export function Main() {
         </div>
       </Panel>
 
+      <Panel>
+        <PanelHeader title={t("settings.conversationTitle")} />
+        <div className="pb-form">
+          <label className="pb-check">
+            <input type="checkbox" checked={config.brief} onChange={(e) => change({ brief: e.target.checked })} />
+            <span>{t("settings.brief")}</span>
+          </label>
+          <small>{t("settings.briefHint")}</small>
+          <label className="pb-field">
+            <span>{t("settings.instructions")}</span>
+            <textarea
+              className="pb-input pb-textarea"
+              rows={3}
+              maxLength={1000}
+              value={config.instructions}
+              placeholder={t("say.brief")}
+              onChange={(e) => change({ instructions: e.target.value })}
+            />
+            <small>{t("settings.instructionsHint")}</small>
+          </label>
+          <label className="pb-field">
+            <span>{t("settings.followUp", { value: config.follow_up_s })}</span>
+            <input
+              type="range"
+              min={0}
+              max={30}
+              step={1}
+              value={config.follow_up_s}
+              onChange={(e) => change({ follow_up_s: Number(e.target.value) })}
+            />
+            <small>{t("settings.followUpHint")}</small>
+          </label>
+        </div>
+      </Panel>
+
       <div className="pb-row">
         <Button variant="primary" disabled={saved} onClick={() => void save()}>{t("settings.save")}</Button>
         {saved ? <small className="pb-muted">{t("settings.saved")}</small> : null}

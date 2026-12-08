@@ -1,16 +1,23 @@
 /**
- * The assistant, without React: it listens for the wake word (`listener.ts`),
- * hands the command to its target, and speaks the outcome. Its phase drives
- * the overlay:
+ * The assistant, without React: it listens (`listener.ts`), hands each
+ * command to its target, and speaks the outcome, as a conversation.
  *
- * - `idle`: waiting for the wake word (nothing drawn but a small mark);
- * - `listening`: the wake word was heard, the command is being recorded;
- * - `thinking`: the command is transcribed and on its way (Chat or plugin);
- * - `speaking`: the reply is being spoken;
- * - `error`: something failed, said for a moment, then `idle` again.
+ * - The wake word opens a conversation; after that, for `follow_up_s`
+ *   seconds after the last reply, any speech is a command (no wake word).
+ * - It keeps listening while it thinks and speaks. A command heard while it
+ *   speaks lets the sentence being said end, drops the rest of that reply and
+ *   goes to the target at once; the requests run one after the other, so the
+ *   Chat sees the turns in order.
+ * - What the microphone hears of its own voice is dropped: the listener asks
+ *   for a louder voice while it speaks, and a command that repeats what it
+ *   just said is ignored.
+ * - To the Chat it sends an instruction asking for short spoken replies
+ *   (`brief`, or the operator's own `instructions`).
  *
- * While thinking or speaking the listener is paused, so the assistant never
- * hears itself. `cancel` (Esc, a click) stops whatever is under way.
+ * Its phase drives the screens: `idle` (waiting for the wake word),
+ * `listening` (a command being recorded, or a conversation open), `thinking`
+ * (transcribing, or a request under way), `speaking`, `error` (said for a
+ * moment). `cancel` (Esc, a click) stops everything and ends the conversation.
  */
 import { VoiceListener, type Command, type VoiceSettings, type VoiceState } from "./listener";
 import type { Microphone } from "./audio";
@@ -32,15 +39,23 @@ export type Config = VoiceSettings & {
   speak: boolean;
   voice: string;
   rate: number;
+  /** Ask the Chat for short spoken replies. */
+  brief: boolean;
+  /** The operator's own instruction, in place of the default short-reply one. */
+  instructions: string;
+  /** Seconds it keeps listening without the wake word after a reply; 0 = off. */
+  follow_up_s: number;
   target: Target;
 };
 
 /** The outcome of a delivery to a plugin (`rpc.delivery`). */
 export type Delivered = { state: "sent" | "error" | "sending" | "unknown"; result?: string; error?: string };
 
+export type AskOptions = { model?: string; system?: string; signal?: AbortSignal };
+
 export type AssistantDeps = {
   transcribe: (file: Blob, model: string, language: string) => Promise<Transcript>;
-  ask: (text: string, options: { model?: string; signal?: AbortSignal }) => Promise<ChatAnswer>;
+  ask: (text: string, options: AskOptions) => Promise<ChatAnswer>;
   /** Sends the command to a plugin and resolves with how it went. */
   deliver: (command: Command, signal: AbortSignal) => Promise<Delivered>;
   speak: (text: string, onLevel: (level: number) => void) => Speech;
@@ -51,26 +66,84 @@ export type AssistantDeps = {
   openMic?: () => Promise<Microphone>;
 };
 
-/** How long an error stays on screen before the assistant waits again. */
+/** How long an error stays on screen. */
 export const ERROR_MS = 4000;
-/** How long the reply stays on screen after it was spoken. */
-export const LINGER_MS = 1500;
+/** How long the echo guard lasts after it stopped speaking (the room's tail). */
+export const ECHO_TAIL_MS = 600;
+/** How long what it said counts as a possible echo. */
+const SPOKEN_MEMORY_MS = 15_000;
+
+/** Lowercase words without accents or punctuation, for comparing what was said. */
+export function words(text: string): string[] {
+  return text
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w.length > 1);
+}
+
+/** Whether `heard` is mostly what the assistant itself said (its voice in the microphone). */
+export function isEcho(heard: string, said: string[]): boolean {
+  const mine = new Set(said.flatMap(words));
+  const list = words(heard);
+  if (list.length === 0 || mine.size === 0) return false;
+  const shared = list.filter((w) => mine.has(w)).length;
+  return list.length <= 2 ? shared === list.length : shared / list.length >= 0.7;
+}
+
+/** How long a reply that is not said aloud stays on screen. */
+export function readingMs(text: string): number {
+  return Math.min(10_000, Math.max(2500, text.length * 60));
+}
+
+/** A reply shown, not said: it lasts `ms`, and ends early like a speech. */
+function silent(ms: number): Speech {
+  let end: () => void = () => {};
+  const done = new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    end = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+  });
+  return { done, stop: end, finish: end };
+}
 
 export class Assistant {
   private listener: VoiceListener | null = null;
   private config: Config | null = null;
   private active = false;
   private phase: Phase = "off";
+  private detail = "";
+  private shown = "";
+  /** Bumped by `cancel`: work of an older generation is dropped. */
+  private generation = 0;
+
+  private recording = false;
+  private transcribing = 0;
+  private commands: Command[] = [];
+  private working = false;
   private abort: AbortController | null = null;
+  private replies: string[] = [];
+  private speaking = false;
   private speech: Speech | null = null;
-  private timer: ReturnType<typeof setTimeout> | null = null;
-  /** Bumped by `cancel`, so a late answer of a cancelled command is dropped. */
-  private turn = 0;
+  private spoken: Array<{ text: string; at: number }> = [];
+  private echoTimer: ReturnType<typeof setTimeout> | null = null;
+
+  private conversation = false;
+  private followTimer: ReturnType<typeof setTimeout> | null = null;
+  private error = "";
+  private errorTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private deps: AssistantDeps) {}
 
   get current(): Phase {
     return this.phase;
+  }
+
+  get inConversation(): boolean {
+    return this.conversation;
   }
 
   /** Whether the settings let it listen at all. */
@@ -98,7 +171,7 @@ export class Assistant {
         this.listener.stop();
         this.listener = null;
       }
-      this.set("off");
+      this.refresh();
       return;
     }
     if (this.listener) return;
@@ -107,79 +180,192 @@ export class Assistant {
       this.deps.transcribe,
       {
         onState: (state, detail) => this.onListener(state, detail),
-        onCommand: (command) => void this.handle(command),
-        onLevel: (level) => (this.phase === "listening" || this.phase === "idle") && this.deps.onLevel(level),
+        onCommand: (command) => this.onCommand(command),
+        onLevel: (level) => !this.speaking && this.deps.onLevel(level),
       },
       this.deps.openMic,
     );
     this.listener = listener;
     try {
       await listener.start();
+      listener.setConversation(this.conversation);
     } catch (error) {
       if (this.listener === listener) this.listener = null;
-      this.set("error", error instanceof Error ? error.message : String(error));
+      this.fail(error instanceof Error ? error.message : String(error));
     }
+    this.refresh();
   }
 
   private onListener(state: VoiceState, detail?: string) {
-    if (this.phase === "thinking" || this.phase === "speaking") return;
-    if (state === "listening") this.set("idle");
-    else if (state === "heard" || state === "recording") this.set("listening", this.deps.t("overlay.listening"));
-    else if (state === "transcribing") this.set("thinking", this.deps.t("overlay.transcribing"));
-    else if (state === "error") this.fail(detail ?? "");
+    if (state === "heard" || state === "recording") {
+      this.recording = true;
+      if (state === "heard") this.openConversation();
+    } else if (state === "transcribing") {
+      this.recording = false;
+      this.transcribing += 1;
+    } else if (state === "listening") {
+      // after a transcription that held no command, or a fresh start
+      this.recording = false;
+      this.transcribing = Math.max(0, this.transcribing - 1);
+      this.idleSoon();
+    } else if (state === "error") {
+      this.recording = false;
+      this.transcribing = 0;
+      this.fail(detail ?? "");
+    }
+    this.refresh();
   }
 
-  private set(phase: Phase, detail = "", text = "") {
+  /** The phase from what is under way, the most visible first. */
+  private refresh() {
+    let phase: Phase;
+    let detail = "";
+    if (this.error) {
+      phase = "error";
+      detail = this.error;
+    } else if (this.speaking) {
+      phase = "speaking";
+    } else if (this.working || this.transcribing > 0) {
+      phase = "thinking";
+      detail = this.deps.t(this.working ? "overlay.thinking" : "overlay.transcribing");
+    } else if (this.recording || (this.conversation && this.listener)) {
+      phase = "listening";
+      detail = this.deps.t("overlay.listening");
+    } else {
+      phase = this.listener ? "idle" : "off";
+    }
+    if (phase === "idle" || phase === "off") this.shown = "";
+    if (phase === this.phase && detail === this.detail && phase !== "speaking" && phase !== "thinking") return;
     this.phase = phase;
-    this.deps.onPhase(phase, detail, text);
+    this.detail = detail;
+    this.deps.onPhase(phase, detail, this.shown);
   }
 
-  private clearTimer() {
-    if (this.timer) clearTimeout(this.timer);
-    this.timer = null;
-  }
-
-  private back() {
-    this.clearTimer();
-    this.listener?.pause(false);
-    this.set(this.listener ? "idle" : "off");
+  private show(text: string) {
+    this.shown = text;
+    this.deps.onPhase(this.phase, this.detail, text);
   }
 
   private fail(message: string) {
-    this.clearTimer();
-    this.set("error", message);
-    this.timer = setTimeout(() => this.back(), ERROR_MS);
+    if (this.errorTimer) clearTimeout(this.errorTimer);
+    this.error = message || this.deps.t("say.failed");
+    this.refresh();
+    this.errorTimer = setTimeout(() => {
+      this.error = "";
+      this.errorTimer = null;
+      this.refresh();
+      this.idleSoon();
+    }, ERROR_MS);
   }
 
-  /** A transcribed command: to its target, then the answer spoken. */
-  async handle(command: Command) {
-    const config = this.config;
-    if (!config) return;
-    const turn = ++this.turn;
-    this.clearTimer();
-    this.listener?.pause(true);
-    this.set("thinking", this.deps.t("overlay.thinking"), command.text);
-    const abort = new AbortController();
-    this.abort = abort;
-    let reply = "";
-    try {
-      if (config.target.kind === "chat") {
-        const answer = await this.deps.ask(command.text, { model: config.target.chat_model || undefined, signal: abort.signal });
-        reply = answer.text;
-      } else {
-        const outcome = await this.deps.deliver(command, abort.signal);
-        if (outcome.state === "error") throw new Error(outcome.error || this.deps.t("say.failed"));
-        reply = this.outcomeLine(config.target, outcome);
-      }
-    } catch (error) {
-      if (turn !== this.turn) return;
-      this.fail(error instanceof Error ? error.message : String(error));
+  // ── The conversation ──────────────────────────────────────────────────────
+
+  private openConversation() {
+    if (!this.config || this.config.follow_up_s <= 0) return;
+    this.conversation = true;
+    this.listener?.setConversation(true);
+    if (this.followTimer) clearTimeout(this.followTimer);
+    this.followTimer = null;
+  }
+
+  private closeConversation() {
+    this.conversation = false;
+    this.listener?.setConversation(false);
+    if (this.followTimer) clearTimeout(this.followTimer);
+    this.followTimer = null;
+    this.refresh();
+  }
+
+  /** Nothing under way: the conversation stays open `follow_up_s`, then waits for the wake word. */
+  private idleSoon() {
+    if (this.speaking || this.working || this.transcribing > 0 || this.recording || this.commands.length > 0) return;
+    if (!this.conversation) return;
+    if (this.followTimer) clearTimeout(this.followTimer);
+    const seconds = this.config?.follow_up_s ?? 0;
+    this.followTimer = setTimeout(() => this.closeConversation(), seconds * 1000);
+  }
+
+  // ── Commands ──────────────────────────────────────────────────────────────
+
+  private recentlySaid(): string[] {
+    const now = Date.now();
+    this.spoken = this.spoken.filter((s) => now - s.at < SPOKEN_MEMORY_MS);
+    return this.spoken.map((s) => s.text);
+  }
+
+  /** A command the listener transcribed. */
+  private onCommand(command: Command) {
+    this.transcribing = Math.max(0, this.transcribing - 1);
+    // Its own voice coming back through the microphone, while or just after it spoke.
+    if (!command.wake_word && (this.speaking || this.echoTimer) && isEcho(command.text, this.recentlySaid())) {
+      this.refresh();
+      this.idleSoon();
       return;
-    } finally {
-      if (this.abort === abort) this.abort = null;
     }
-    if (turn !== this.turn) return;
-    await this.say(reply, turn);
+    void this.handle(command);
+  }
+
+  /** A command to its target; a reply under way ends its sentence and gives way. */
+  async handle(command: Command) {
+    if (!this.config) return;
+    this.openConversation();
+    this.replies = [];
+    this.speech?.finish?.();
+    this.commands.push(command);
+    this.show(command.text);
+    this.refresh();
+    await this.work();
+  }
+
+  private async work() {
+    if (this.working) return;
+    this.working = true;
+    const generation = this.generation;
+    try {
+      while (this.commands.length > 0 && generation === this.generation) {
+        const command = this.commands.shift()!;
+        const config = this.config!;
+        this.refresh();
+        const abort = new AbortController();
+        this.abort = abort;
+        try {
+          let reply: string;
+          if (config.target.kind === "chat") {
+            const answer = await this.deps.ask(command.text, {
+              model: config.target.chat_model || undefined,
+              system: this.instruction(config),
+              signal: abort.signal,
+            });
+            reply = answer.text;
+          } else {
+            const outcome = await this.deps.deliver(command, abort.signal);
+            if (outcome.state === "error") throw new Error(outcome.error || this.deps.t("say.failed"));
+            reply = this.outcomeLine(config.target, outcome);
+          }
+          // A newer command waits: this answer is already old.
+          if (generation !== this.generation || this.commands.length > 0) continue;
+          this.replies.push(reply);
+          void this.speakQueue();
+        } catch (error) {
+          if (generation !== this.generation) return;
+          this.fail(error instanceof Error ? error.message : String(error));
+        } finally {
+          if (this.abort === abort) this.abort = null;
+        }
+      }
+    } finally {
+      if (generation === this.generation) {
+        this.working = false;
+        this.refresh();
+        this.idleSoon();
+      }
+    }
+  }
+
+  /** The instruction sent with a Chat turn, or none. */
+  instruction(config: Config): string | undefined {
+    if (config.instructions.trim()) return config.instructions.trim();
+    return config.brief ? this.deps.t("say.brief") : undefined;
   }
 
   /** What the assistant says after a plugin took the command. */
@@ -197,37 +383,69 @@ export class Assistant {
     return this.deps.t("say.sent");
   }
 
-  /** Speaks `text` (a reply, or a plugin's `jarvis.say`), shown on the overlay meanwhile. */
-  async say(text: string, turn = ++this.turn) {
-    const config = this.config;
-    if (!text.trim()) return this.back();
-    this.clearTimer();
-    this.listener?.pause(true);
-    this.set("speaking", "", text);
-    if (config?.speak !== false) {
-      const speech = this.deps.speak(text, (level) => this.deps.onLevel(level));
+  // ── Speaking ──────────────────────────────────────────────────────────────
+
+  /** Speaks `text` (a plugin's `jarvis.say`) after what is being said. */
+  async say(text: string) {
+    if (!text.trim()) return;
+    this.replies.push(text);
+    await this.speakQueue();
+  }
+
+  private async speakQueue() {
+    if (this.speaking) return;
+    const generation = this.generation;
+    while (this.replies.length > 0 && generation === this.generation) {
+      const text = this.replies.shift()!;
+      this.speaking = true;
+      if (this.echoTimer) clearTimeout(this.echoTimer);
+      this.echoTimer = null;
+      this.listener?.setEcho(true);
+      this.show(text);
+      this.refresh();
+      const aloud = this.config?.speak !== false;
+      if (aloud) this.spoken.push({ text, at: Date.now() });
+      const speech = aloud ? this.deps.speak(text, (level) => this.deps.onLevel(level)) : silent(readingMs(text));
       this.speech = speech;
       await speech.done;
       if (this.speech === speech) this.speech = null;
     }
-    if (turn !== this.turn) return;
-    this.timer = setTimeout(() => this.back(), LINGER_MS);
+    if (generation !== this.generation) return;
+    this.speaking = false;
+    // The room still rings for a moment: keep the guard up a little longer.
+    this.echoTimer = setTimeout(() => {
+      this.echoTimer = null;
+      this.listener?.setEcho(false);
+    }, ECHO_TAIL_MS);
+    this.refresh();
+    this.idleSoon();
   }
 
-  /** Stops what is under way: the request, the voice, the recording. */
+  /** Stops what is under way (the request, the voice, the recording) and ends the conversation. */
   cancel() {
-    this.turn += 1;
+    this.generation += 1;
+    this.commands = [];
+    this.replies = [];
     this.abort?.abort();
     this.abort = null;
+    this.working = false;
     this.speech?.stop();
     this.speech = null;
+    this.speaking = false;
+    this.recording = false;
+    this.transcribing = 0;
+    if (this.echoTimer) clearTimeout(this.echoTimer);
+    this.echoTimer = null;
+    this.listener?.setEcho(false);
     this.listener?.cancel();
-    this.back();
+    this.error = "";
+    if (this.errorTimer) clearTimeout(this.errorTimer);
+    this.errorTimer = null;
+    this.closeConversation();
   }
 
   dispose() {
     this.cancel();
-    this.clearTimer();
     this.listener?.stop();
     this.listener = null;
   }

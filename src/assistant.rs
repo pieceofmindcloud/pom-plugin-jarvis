@@ -110,6 +110,13 @@ pub fn sanitize(value: &Value) -> Value {
         "speak": value["speak"].as_bool().unwrap_or(true),
         "voice": text(&value["voice"], 128),
         "rate": value["rate"].as_f64().unwrap_or(1.0).clamp(0.5, 2.0),
+        // Short spoken replies: the screen sends an instruction with each
+        // Chat turn; `instructions` replaces the default one when set.
+        "brief": value["brief"].as_bool().unwrap_or(true),
+        "instructions": text(&value["instructions"], 1000),
+        // After a reply it keeps listening without the wake word this long
+        // (seconds; 0 turns the conversation off).
+        "follow_up_s": value["follow_up_s"].as_u64().unwrap_or(8).min(60),
         "target": {
             "kind": kind,
             "code": slug(&value["target"]["code"], 64),
@@ -397,6 +404,14 @@ mod tests {
         assert_eq!(clean["silence_ms"], 400);
         assert_eq!(clean["max_seconds"], 120);
         assert_eq!(clean["rate"], 2.0);
+        assert_eq!(clean["brief"], true);
+        assert_eq!(clean["follow_up_s"], 8);
+        let custom = sanitize(
+            &json!({"brief": false, "instructions": "Fale como um pirata.", "follow_up_s": 999}),
+        );
+        assert_eq!(custom["brief"], false);
+        assert_eq!(custom["instructions"], "Fale como um pirata.");
+        assert_eq!(custom["follow_up_s"], 60);
         assert_eq!(clean["target"]["kind"], "chat");
         assert_eq!(clean["target"]["code"], "harness");
         let empty = sanitize(&Value::Null);

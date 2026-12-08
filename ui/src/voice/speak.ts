@@ -66,8 +66,12 @@ export function pickVoice(voices: SpeechSynthesisVoice[], chosen: string, lang: 
   return local.find((v) => v.lang.toLowerCase() === lang.toLowerCase()) ?? local[0] ?? null;
 }
 
-/** A speech in progress: `done` resolves when it ends or is stopped. */
-export type Speech = { done: Promise<void>; stop: () => void };
+/**
+ * A speech in progress: `done` resolves when it ends or is stopped. `stop`
+ * cuts it now; `finish` lets the sentence being said end, then drops the
+ * rest (a new command arrived while it spoke).
+ */
+export type Speech = { done: Promise<void>; stop: () => void; finish?: () => void };
 
 export function speak(text: string, options: SpeakOptions): Speech {
   if (typeof speechSynthesis === "undefined" || !text.trim()) {
@@ -113,6 +117,9 @@ export function speak(text: string, options: SpeakOptions): Speech {
       stopped = true;
       queue.length = 0;
       speechSynthesis.cancel();
+    },
+    finish: () => {
+      queue.length = 0;
     },
   };
 }
@@ -215,6 +222,7 @@ export function networkSpeak(
   const onLevel = options.onLevel ?? (() => {});
   let current: Speech | null = null;
   let stopped = false;
+  let finishing = false;
   const ask = (part: string) =>
     options.synthesize(part, { voice: options.voice, speed: options.rate, signal: abort.signal });
   const done = (async () => {
@@ -230,11 +238,12 @@ export function networkSpeak(
         }
         return;
       }
-      next = at + 1 < queue.length ? ask(queue[at + 1]) : null;
+      next = at + 1 < queue.length && !finishing ? ask(queue[at + 1]) : null;
       next?.catch(() => {});
       if (stopped) return;
       current = play(wav, onLevel);
       await current.done;
+      if (finishing) return;
     }
   })();
   return {
@@ -243,6 +252,14 @@ export function networkSpeak(
       stopped = true;
       abort.abort();
       current?.stop();
+    },
+    finish: () => {
+      finishing = true;
+      abort.abort();
+      if (!current) {
+        // nothing heard yet: there is no sentence to end
+        stopped = true;
+      }
     },
   };
 }

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Assistant, type AssistantDeps, type Config } from "./assistant";
+import { Assistant, isEcho, words, type AskOptions, type AssistantDeps, type Config } from "./assistant";
 import type { Phase } from "./channel";
 import type { Command } from "./listener";
 
@@ -16,6 +16,9 @@ const config: Config = {
   speak: true,
   voice: "",
   rate: 1,
+  brief: true,
+  instructions: "",
+  follow_up_s: 8,
   target: { kind: "chat", code: "", tool: "", argument: "", agent: "pi", chat_model: "" },
 };
 
@@ -61,16 +64,77 @@ test("it opens the microphone only when active and ready, and closes it after", 
   assistant.dispose();
 });
 
-test("a Chat command thinks, then speaks the reply", async () => {
-  const { assistant, phases, spoken } = harness();
+test("a Chat command thinks, then speaks the reply, asking for a short one", async () => {
+  const asked: AskOptions[] = [];
+  const { assistant, phases, spoken } = harness({
+    ask: async (text, options) => {
+      asked.push(options);
+      return { text: `resposta a ${text}`, model: "qwen", session: "s" };
+    },
+  });
   assistant.configure(config);
   assistant.setActive(true);
   await settle();
   await assistant.handle(command);
-  assert.deepEqual(phases.find(([p]) => p === "thinking"), ["thinking", "que horas são"]);
+  await settle();
+  assert.ok(phases.some(([p, text]) => p === "thinking" && text === "que horas são"));
   assert.deepEqual(spoken, ["resposta a que horas são"]);
-  assert.equal(assistant.current, "speaking");
+  assert.equal(asked[0].system, "say.brief");
+  assistant.configure({ ...config, instructions: "Fale como um pirata." });
+  await assistant.handle(command);
+  await settle();
+  assert.equal(asked[1].system, "Fale como um pirata.");
+  assistant.configure({ ...config, brief: false });
+  await assistant.handle(command);
+  await settle();
+  assert.equal(asked[2].system, undefined);
   assistant.dispose();
+});
+
+test("after a reply the conversation stays open, then closes", async () => {
+  const { assistant } = harness();
+  assistant.configure({ ...config, follow_up_s: 0.02 });
+  assistant.setActive(true);
+  await settle();
+  await assistant.handle(command);
+  await settle();
+  assert.equal(assistant.inConversation, true);
+  assert.equal(assistant.current, "listening");
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  assert.equal(assistant.inConversation, false);
+  assert.equal(assistant.current, "idle");
+  assistant.dispose();
+});
+
+test("a new command while it speaks ends the sentence and answers the new one", async () => {
+  let finished = 0;
+  let end: () => void = () => {};
+  const spoken: string[] = [];
+  const { assistant } = harness({
+    speak: (text) => {
+      spoken.push(text);
+      const done = new Promise<void>((resolve) => (end = resolve));
+      return { done, stop: () => end(), finish: () => ((finished += 1), end()) };
+    },
+  });
+  assistant.configure(config);
+  await assistant.handle(command);
+  await settle();
+  assert.equal(assistant.current, "speaking");
+  await assistant.handle({ ...command, text: "e amanhã", wake_word: "" });
+  await settle();
+  assert.equal(finished, 1);
+  assert.deepEqual(spoken, ["resposta a que horas são", "resposta a e amanhã"]);
+  end();
+  assistant.dispose();
+});
+
+test("its own voice coming back is not a command", () => {
+  assert.deepEqual(words("Olá, são três horas!"), ["ola", "sao", "tres", "horas"]);
+  assert.equal(isEcho("são três horas", ["Olá, são três horas da tarde."]), true);
+  assert.equal(isEcho("e amanhã vai chover", ["Olá, são três horas da tarde."]), false);
+  assert.equal(isEcho("horas", ["São três horas."]), true);
+  assert.equal(isEcho("qualquer coisa", []), false);
 });
 
 test("a Harness command says which agent started", async () => {
@@ -107,31 +171,45 @@ test("cancel drops the answer of the command under way", async () => {
   assistant.dispose();
 });
 
-test("frames are ignored while it thinks or speaks", async () => {
-  let transcribed = 0;
-  const { assistant, mic } = harness({
-    transcribe: async () => {
-      transcribed += 1;
-      return { text: "Jarvis", language: "pt", duration: 1 };
-    },
-    ask: () => new Promise(() => {}),
-  });
-  assistant.configure(config);
-  assistant.setActive(true);
-  await settle();
-  void assistant.handle(command);
-  const loud = new Float32Array(2048).fill(0.5);
-  for (let i = 0; i < 20; i += 1) mic()?.(loud);
-  await settle();
-  assert.equal(transcribed, 0);
-  assistant.dispose();
-});
-
 test("speaking is skipped when answers aloud are off, the text still shows", async () => {
   const { assistant, phases, spoken } = harness();
   assistant.configure({ ...config, speak: false });
   await assistant.handle(command);
   assert.deepEqual(spoken, []);
   assert.deepEqual(phases.at(-1), ["speaking", "resposta a que horas são"]);
+  assistant.dispose();
+});
+
+test("in a conversation, speech without the wake word is the next command; its own echo is not", async () => {
+  const heard = ["e amanhã", "resposta a e amanhã"];
+  const asked: string[] = [];
+  let end: () => void = () => {};
+  const { assistant, mic } = harness({
+    transcribe: async () => ({ text: heard.shift() ?? "", language: "pt", duration: 1 }),
+    ask: async (text) => {
+      asked.push(text);
+      return { text: `resposta a ${text}`, model: "qwen", session: "s" };
+    },
+    speak: () => ({ done: new Promise<void>((resolve) => (end = resolve)), stop: () => end(), finish: () => end() }),
+  });
+  assistant.configure({ ...config, silence_ms: 300 });
+  assistant.setActive(true);
+  await settle();
+  await assistant.handle(command);
+  end();
+  await settle();
+  assert.equal(assistant.inConversation, true);
+  const say = async () => {
+    for (let i = 0; i < 8; i += 1) mic()?.(new Float32Array(2048).fill(0.5));
+    for (let i = 0; i < 6; i += 1) mic()?.(new Float32Array(2048));
+    await settle();
+  };
+  await say();
+  assert.deepEqual(asked, ["que horas são", "e amanhã"]);
+  // it is speaking the second reply; the microphone hears it back
+  assert.equal(assistant.current, "speaking");
+  await say();
+  assert.deepEqual(asked, ["que horas são", "e amanhã"]);
+  end();
   assistant.dispose();
 });

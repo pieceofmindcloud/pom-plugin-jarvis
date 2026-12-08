@@ -69,5 +69,14 @@
   "settings.wakeWords": "Palavras de ativação",
   "settings.wakeWordsHint": "Separadas por vírgula. Um nome de duas ou três sílabas funciona melhor.",
   "settings.voiceNetwork": "Vozes da rede (Text to Speech)",
-  "settings.voiceBrowser": "Vozes deste navegador"
+  "settings.voiceBrowser": "Vozes deste navegador",
+  "toolbar.elsewhere": "O Jarvis está ouvindo em outra aba deste navegador.",
+  "say.brief": "Você é o Jarvis, um assistente de voz. Sua resposta será falada em voz alta: responda no idioma da pergunta, em uma ou duas frases curtas e diretas, como numa conversa. Sem listas, tabelas, código nem Markdown. Só dê detalhes se pedirem.",
+  "settings.brief": "Pedir respostas curtas",
+  "settings.briefHint": "Envia uma instrução com cada pergunta para o modelo responder em uma ou duas frases faladas.",
+  "settings.instructions": "Instrução própria",
+  "settings.instructionsHint": "Substitui a instrução de respostas curtas. Deixe vazio para usá-la.",
+  "settings.followUp": "Manter a conversa aberta por {value} s",
+  "settings.followUpHint": "Depois de responder, o Jarvis continua ouvindo sem a palavra de ativação; você também pode falar enquanto ele fala: ele termina a frase e atende o novo pedido. 0 desliga.",
+  "settings.conversationTitle": "Conversa"
 }

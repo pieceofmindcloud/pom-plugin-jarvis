@@ -3,8 +3,14 @@
  * keeps the last seconds of audio and, whenever someone speaks, transcribes a
  * short window and looks for the wake word. Once heard it records the command
  * until a silence (or the time limit), transcribes it and hands the text
- * over. One transcription at a time. While the assistant thinks or speaks the
- * loop is paused: frames are dropped, so it never hears its own voice.
+ * over.
+ *
+ * In a conversation (`setConversation(true)`, after the assistant answered)
+ * no wake word is needed: any speech starts a command. It keeps listening
+ * while a command is transcribed and while the assistant speaks; then
+ * (`setEcho(true)`) only a louder voice than the assistant's leaking into the
+ * microphone counts, on top of the browser's echo cancellation. `pause`
+ * drops every frame (an enrollment holds the microphone).
  */
 import { concat, encodeWav, loudness, openMicrophone, SAMPLE_RATE, type Microphone } from "./audio";
 import { findWakeWord } from "./wake";
@@ -30,6 +36,10 @@ type Transcribe = (file: Blob, model: string, language: string) => Promise<Trans
 const WINDOW_S = 2.5;
 /** How often a window is checked while someone speaks. */
 const CHECK_EVERY_S = 1;
+/** Audio kept before the onset of speech in a conversation, so the first syllable is not cut. */
+const PRE_ROLL_S = 0.4;
+/** How much louder speech must be while the assistant itself speaks. */
+const ECHO_FACTOR = 2.5;
 
 export type ListenerEvents = {
   onState: (state: VoiceState, detail?: string) => void;
@@ -51,6 +61,8 @@ export class VoiceListener {
   private recordedFor = 0;
   private heardWord = "";
   private prefix = "";
+  private conversation = false;
+  private echo = false;
 
   constructor(
     private settings: VoiceSettings,
@@ -65,7 +77,22 @@ export class VoiceListener {
 
   /** Loudness above which a frame counts as speech; higher sensitivity, lower bar. */
   private get threshold(): number {
-    return 0.03 - this.settings.sensitivity * 0.022;
+    const base = 0.03 - this.settings.sensitivity * 0.022;
+    return this.echo ? base * ECHO_FACTOR : base;
+  }
+
+  /** In a conversation any speech is a command; outside it the wake word is needed. */
+  setConversation(open: boolean) {
+    this.conversation = open;
+  }
+
+  /** The assistant is speaking: ask for a louder voice to start a command. */
+  setEcho(on: boolean) {
+    this.echo = on;
+  }
+
+  get inConversation(): boolean {
+    return this.conversation;
   }
 
   get running(): boolean {
@@ -130,6 +157,23 @@ export class VoiceListener {
     while (held > WINDOW_S && this.ring.length > 1) {
       held -= this.ring.shift()!.length / SAMPLE_RATE;
     }
+    if (this.conversation && speaking) {
+      // No wake word in a conversation: the speech itself starts the command.
+      const pre: Float32Array[] = [];
+      let kept = 0;
+      for (let i = this.ring.length - 1; i >= 0 && kept < PRE_ROLL_S; i -= 1) {
+        pre.unshift(this.ring[i]);
+        kept += this.ring[i].length / SAMPLE_RATE;
+      }
+      this.command = pre;
+      this.recordedFor = kept;
+      this.quietFor = 0;
+      this.heardWord = "";
+      this.prefix = "";
+      this.ring = [];
+      this.set("recording");
+      return;
+    }
     this.sinceCheck += seconds;
     this.spokeSinceCheck ||= speaking;
     if (this.sinceCheck >= CHECK_EVERY_S && this.spokeSinceCheck && !this.busy) {
@@ -168,23 +212,39 @@ export class VoiceListener {
 
   private async finishCommand() {
     const samples = concat(this.command);
+    const prefix = this.prefix;
+    let word = this.heardWord;
     this.command = [];
-    this.set("transcribing");
-    const { model, language } = this.settings;
+    this.prefix = "";
+    this.events.onState("transcribing");
+    // Back to listening at once: the next command may start while this one
+    // is transcribed.
+    this.state = "listening";
+    this.ring = [];
+    const { model, language, wake_words, variants, sensitivity } = this.settings;
     try {
       const heard = await this.transcribe(encodeWav(samples), model, language);
       // what followed the wake word in its own window, then the recording
-      const text = [this.prefix, heard.text.trim()].filter(Boolean).join(" ");
+      let text = [prefix, heard.text.trim()].filter(Boolean).join(" ");
+      if (!word) {
+        // In a conversation the wake word may still be said: drop it.
+        const match = findWakeWord(text, wake_words, variants, sensitivity);
+        // only when it opens the sentence ("Jarvis, ..."); the name alone is no command
+        if (match && text.trim().length - match.rest.length <= match.word.length + 4) {
+          word = match.word;
+          text = match.rest;
+        }
+      }
       if (text && !isSilenceMark(text)) {
         this.events.onCommand({
           text,
-          wake_word: this.heardWord,
+          wake_word: word,
           language: heard.language,
           duration: heard.duration,
           at: new Date().toISOString(),
         });
       } else if (this.mic) {
-        this.set("listening");
+        this.events.onState("listening");
       }
     } catch (error) {
       this.fail(error);

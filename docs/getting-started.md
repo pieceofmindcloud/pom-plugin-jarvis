@@ -17,13 +17,21 @@ Harness, and answers aloud.
 
 ## Talking to it
 
-With the settings saved, a small microphone mark sits in the lower right
-corner of every screen. Say the wake word ("Jarvis", or the one you chose)
-and then the command, in one go or after a short pause. A card rises with
-waves that follow your voice; when you stop speaking it thinks, and then it
-speaks the answer while the waves follow its voice. Click the card or press
-**Esc** to stop it. Click the microphone mark to pause or resume listening
-in this browser.
+With the settings saved, a microphone sits in the top bar, beside the date
+and time: coloured while Jarvis listens, struck through while paused. Click
+it to pause or resume listening in this browser. Say the wake word
+("Jarvis", or the one you chose) and then the command, in one go or after a
+short pause. A small badge appears at the right of the dock, with waves that
+follow your voice; it thinks, and then it speaks a short answer. Click the
+badge or press **Esc** to stop it.
+
+It is a conversation: after it answers you can go on talking without the
+wake word, for the seconds set in **Conversation**. You can also speak while
+it talks: it ends the sentence it is saying and goes straight to your new
+request.
+
+On a POM older than host SDK 14 the microphone is a mark in the lower right
+corner and the badge is a card over the screen.
 
 Only one tab listens at a time: the one you used last. Audio is transcribed
 on the network's Whisper model and never kept.
@@ -37,6 +45,10 @@ on the network's Whisper model and never kept.
   conversation stays in the Chat history as "jarvis: voice"), the **Harness**
   (each command starts an agent with it as the task), another plugin's event
   (`jarvis.command`) or one of its tools.
+- **Conversation**: ask the model for short replies (one or two spoken
+  sentences), or give your own instruction in their place, and how long the
+  conversation stays open after a reply (0 asks for the wake word every
+  time).
 - **Voice**: a voice of the network (Kokoro or Piper, served by the Text to
   Speech plugin on any machine) or one of this browser's, and the speed. A
   network voice sounds the same everywhere; when the network cannot speak

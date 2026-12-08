@@ -104,7 +104,7 @@ type ScopedApi = {
   /** Host version 11 (`send`) and 12 (`ask`): the POM Chat. */
   chat?: {
     send: (text: string, options?: { submit?: boolean }) => void;
-    ask?: (text: string, options?: { model?: string; signal?: AbortSignal }) => Promise<ChatAnswer>;
+    ask?: (text: string, options?: { model?: string; system?: string; signal?: AbortSignal }) => Promise<ChatAnswer>;
   };
   /** Host version 12: which tab of the browser listens to the microphone. */
   voice?: { leader: (onChange?: (leading: boolean) => void) => { leading: boolean; unsubscribe: () => void } };
@@ -340,7 +340,7 @@ export function transcribe(file: Blob, model: string, language = ""): Promise<Tr
 }
 
 /** Asks the network's model and waits for the reply, without the Chat screen (host version 12). */
-export function chatAsk(text: string, options: { model?: string; signal?: AbortSignal } = {}): Promise<ChatAnswer> {
+export function chatAsk(text: string, options: { model?: string; system?: string; signal?: AbortSignal } = {}): Promise<ChatAnswer> {
   const api = scoped();
   if (typeof api?.chat?.ask !== "function") {
     return Promise.reject(new Error("this POM version cannot answer a plugin (needs host version 12)"));

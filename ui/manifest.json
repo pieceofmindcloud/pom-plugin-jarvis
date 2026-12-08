@@ -55,6 +55,20 @@
       "styles": [
         "ui/plugin.css"
       ]
+    },
+    "toolbar": {
+      "module": "ui/screens.js",
+      "export": "toolbar",
+      "styles": [
+        "ui/plugin.css"
+      ]
+    },
+    "dock": {
+      "module": "ui/screens.js",
+      "export": "dock",
+      "styles": [
+        "ui/plugin.css"
+      ]
     }
   },
   "i18n": {
@@ -83,6 +97,8 @@
     "docs/getting-started.md"
   ],
   "slots": {
-    "shell.overlay": "overlay"
+    "shell.overlay": "overlay",
+    "shell.toolbar": "toolbar",
+    "shell.dock": "dock"
   }
 }

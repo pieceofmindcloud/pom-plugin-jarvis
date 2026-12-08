@@ -7,9 +7,16 @@ its menu, screens and i18n embedded in the binary. Design:
 `docs/superpowers/specs/2026-12-07-voice-assistant-design.md` in the POM
 repository.
 
-The browser does the listening, thinking and speaking: the overlay claims the
-POM's `shell.overlay` slot (host SDK 12) and draws itself over every screen,
-in the one tab that leads (`voice.leader`). It transcribes through the
+The browser does the listening, thinking and speaking, in the one tab that
+leads (`voice.leader`). On host SDK 14 it draws a microphone switch in the
+top bar (`shell.toolbar`) and a small badge beside the dock while awake
+(`shell.dock`); on an older POM it draws the corner mark and a card over every
+screen (`shell.overlay`). The three slots share one assistant
+(`ui/src/screens/engine.ts`). It talks as a conversation: after a reply it
+keeps listening without the wake word (`follow_up_s`), it hears a new command
+while it speaks (ending the sentence under way, then answering the new one),
+and it asks the Chat for short spoken replies (`brief`, `instructions`, sent
+as `chat.ask`'s `system`). It transcribes through the
 network's Whisper model (`audio.transcribe`), asks the Chat without its screen
 (`chat.ask`) and speaks with a voice of the network (`pom-plugin-tts`, Kokoro
 or Piper, host SDK 13 `speech.speak`) or, without one, the browser's
@@ -25,7 +32,10 @@ command to another plugin through the node's `host_api`.
 | `src/context.rs` | `host.configure`: gateway, workspace root, host API, preferences |
 | `src/assistant.rs` | settings (`settings.json`, migrated once from the Whisper plugin's `voice.json`), targets, delivery to the Harness (`harness.start_agent`), an event (`jarvis.command`) or a tool |
 | `src/http.rs` | the loopback HTTP client for `host_api` |
-| `ui/src/screens/Overlay.tsx` | the `shell.overlay` component: the mark, the card, Esc, `jarvis.say` |
+| `ui/src/screens/engine.ts` | the assistant of the tab, shared by the slots: settings, leader, pause, Esc, `jarvis.say` |
+| `ui/src/screens/Toolbar.tsx` | `shell.toolbar`: the microphone switch beside the clock |
+| `ui/src/screens/DockBadge.tsx` | `shell.dock`: the small badge while it listens, thinks or speaks |
+| `ui/src/screens/Overlay.tsx` | `shell.overlay`: the corner mark and card, only on a host older than SDK 14 |
 | `ui/src/screens/Waves.tsx` | the canvas waves that follow the voice |
 | `ui/src/screens/Main.tsx` | the settings screen |
 | `ui/src/voice/` | microphone and WAV (`audio.ts`), wake word (`wake.ts`), the loop (`listener.ts`), the phases (`assistant.ts`), speech (`speak.ts`), the screen/overlay channel (`channel.ts`) |
