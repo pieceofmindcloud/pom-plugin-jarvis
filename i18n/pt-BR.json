@@ -79,5 +79,5 @@
   "settings.followUp": "Manter a conversa aberta por {value} s",
   "settings.followUpHint": "Depois de responder, o Jarvis continua ouvindo sem a palavra de ativação; você também pode falar enquanto ele fala: ele termina a frase e atende o novo pedido. 0 desliga.",
   "settings.conversationTitle": "Conversa",
-  "say.voiceTag": "Termine a resposta com o que deve ser dito em voz alta entre [voice] e [/voice]: uma ou duas frases curtas e diretas no idioma da pergunta, sem listas, código nem Markdown."
+  "say.voiceTag": "Antes de cada chamada de ferramenta, diga em uma frase curta entre [voice] e [/voice] o que vai fazer. Termine a resposta com o que deve ser dito em voz alta entre [voice] e [/voice]: uma ou duas frases curtas e diretas no idioma da pergunta, sem listas, código nem Markdown."
 }

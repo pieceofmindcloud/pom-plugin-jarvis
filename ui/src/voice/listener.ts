@@ -39,6 +39,10 @@ const WINDOW_S = 2.5;
 const CHECK_EVERY_S = 1;
 /** Audio kept before the onset of speech in a conversation, so the first syllable is not cut. */
 const PRE_ROLL_S = 0.4;
+/** Speech that starts a command in a conversation must last this long: one loud frame is noise. */
+const ONSET_S = 0.15;
+/** A command without the wake word needs this much speech, else it is not transcribed. */
+const MIN_VOICED_S = 0.4;
 /** How much louder than usual speech must be while the assistant itself speaks. */
 const ECHO_FACTOR = 2.5;
 /** ... and how much louder than its own voice as the microphone hears it. */
@@ -65,6 +69,8 @@ export class VoiceListener {
   private heardWord = "";
   private prefix = "";
   private conversation = false;
+  private onsetFor = 0;
+  private voicedFor = 0;
   private echo = false;
   /** The assistant's own voice as the microphone hears it (a slow-falling average). */
   private echoLevel = 0;
@@ -153,6 +159,7 @@ export class VoiceListener {
     if (this.state === "recording" || this.state === "heard") {
       this.command.push(frame);
       this.recordedFor += seconds;
+      if (speaking) this.voicedFor += seconds;
       this.quietFor = speaking ? 0 : this.quietFor + seconds;
       const silent = this.quietFor * 1000 >= this.settings.silence_ms && this.recordedFor > 0.6;
       if (speaking && this.state === "heard") this.set("recording");
@@ -165,7 +172,8 @@ export class VoiceListener {
     while (held > WINDOW_S && this.ring.length > 1) {
       held -= this.ring.shift()!.length / SAMPLE_RATE;
     }
-    if (this.conversation && speaking) {
+    this.onsetFor = speaking ? this.onsetFor + seconds : 0;
+    if (this.conversation && this.onsetFor >= ONSET_S) {
       // No wake word in a conversation: the speech itself starts the command.
       const pre: Float32Array[] = [];
       let kept = 0;
@@ -175,6 +183,8 @@ export class VoiceListener {
       }
       this.command = pre;
       this.recordedFor = kept;
+      this.voicedFor = this.onsetFor;
+      this.onsetFor = 0;
       this.quietFor = 0;
       this.heardWord = "";
       this.prefix = "";
@@ -222,8 +232,19 @@ export class VoiceListener {
     const samples = concat(this.command);
     const prefix = this.prefix;
     let word = this.heardWord;
+    const voiced = this.voicedFor;
     this.command = [];
     this.prefix = "";
+    this.voicedFor = 0;
+    if (!word && voiced < MIN_VOICED_S) {
+      // a knock, a breath: nothing to transcribe (Whisper would make up words)
+      this.state = "listening";
+      this.ring = [];
+      // the assistant counts transcriptions: open and close one
+      this.events.onState("transcribing");
+      this.events.onState("listening");
+      return;
+    }
     this.events.onState("transcribing");
     // Back to listening at once: the next command may start while this one
     // is transcribed.
@@ -243,7 +264,8 @@ export class VoiceListener {
           text = match.rest;
         }
       }
-      if (text && !isSilenceMark(text)) {
+      // Without the wake word, what Whisper writes for silence or noise is no command.
+      if (text && !isSilenceMark(text) && (word || !isHallucination(text))) {
         this.events.onCommand({
           text,
           wake_word: word,
@@ -269,6 +291,33 @@ export class VoiceListener {
  * Whisper writes captions for silence or noise (`[MÚSICA DE FUNDO]`,
  * `(risos)`, `♪`); text made only of them is not a command.
  */
+/**
+ * Phrases Whisper writes for silence or noise (its training subtitles), in
+ * the languages Jarvis is used in. Only checked for a command without the
+ * wake word: said after "Jarvis", they are meant.
+ */
+const HALLUCINATIONS = [
+  "tchau", "tchau tchau", "obrigado", "obrigada", "muito obrigado", "muito obrigada", "valeu",
+  "ate a proxima", "ate mais", "ate logo", "e ai", "voce", "inscreva se", "legendas pela comunidade amara org",
+  "thank you", "thanks", "thanks for watching", "thank you for watching", "bye", "goodbye", "you",
+  "subtitles by the amara org community", "gracias", "adios", "hasta luego", "subtitulos por la comunidad de amara org",
+];
+
+function plain(text: string): string {
+  return text
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+/** Whether `text` is only one of Whisper's made-up phrases for silence (`HALLUCINATIONS`). */
+export function isHallucination(text: string): boolean {
+  const said = plain(text);
+  return said === "" || HALLUCINATIONS.includes(said);
+}
+
 export function isSilenceMark(text: string): boolean {
   const rest = text.replace(/\[[^\]]*\]?|\([^)]*\)?|[♪♫]|\*[^*\s]+\*/g, " ");
   return !/[\p{L}\p{N}]/u.test(rest);

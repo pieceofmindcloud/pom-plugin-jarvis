@@ -22,6 +22,12 @@ export type SpeakOptions = {
  * (the Chat shows the whole answer, the voice says its spoken version), or
  * the whole reply when it has none. An unclosed tag runs to the end.
  */
+export function voiceBlocks(reply: string, closedOnly = false): string[] {
+  const pattern = closedOnly ? /\[voice\]([\s\S]*?)\[\/voice\]/gi : /\[voice\]([\s\S]*?)(?:\[\/voice\]|$)/gi;
+  return [...reply.matchAll(pattern)].map((match) => match[1].trim()).filter(Boolean);
+}
+
+/** All of `voiceBlocks` joined, or the whole reply without tags when it marks none. */
 export function voicePart(reply: string): string {
   const parts = [...reply.matchAll(/\[voice\]([\s\S]*?)(?:\[\/voice\]|$)/gi)]
     .map((match) => match[1].trim())

@@ -22,7 +22,7 @@
 import { VoiceListener, type Command, type VoiceSettings, type VoiceState } from "./listener";
 import type { Microphone } from "./audio";
 import type { Phase } from "./channel";
-import { voicePart, type Speech } from "./speak";
+import { voiceBlocks, voicePart, type Speech } from "./speak";
 import type { ChatAnswer, Transcript } from "../host/runtime";
 
 export type Target = {
@@ -51,7 +51,13 @@ export type Config = VoiceSettings & {
 /** The outcome of a delivery to a plugin (`rpc.delivery`). */
 export type Delivered = { state: "sent" | "error" | "sending" | "unknown"; result?: string; error?: string };
 
-export type AskOptions = { model?: string; system?: string; signal?: AbortSignal };
+export type AskOptions = {
+  model?: string;
+  system?: string;
+  signal?: AbortSignal;
+  /** The reply's text so far, while it is written (the Chat, host 14). */
+  onProgress?: (text: string) => void;
+};
 
 export type AssistantDeps = {
   transcribe: (file: Blob, model: string, language: string) => Promise<Transcript>;
@@ -332,11 +338,22 @@ export class Assistant {
         this.abort = abort;
         try {
           let reply: string;
+          // the [voice] parts already said while the reply was written
+          let said = 0;
           if (config.target.kind === "chat") {
             const answer = await this.deps.ask(command.text, {
               model: config.target.chat_model || undefined,
               system: this.instruction(config),
               signal: abort.signal,
+              // Each step it announces ("[voice] Opening the Harness. [/voice]") is said as it comes.
+              onProgress: (text) => {
+                if (generation !== this.generation || this.commands.length > 0 || this.abort !== abort) return;
+                const blocks = voiceBlocks(text, true);
+                if (blocks.length <= said) return;
+                this.replies.push(...blocks.slice(said));
+                said = blocks.length;
+                void this.speakQueue();
+              },
             });
             reply = answer.text;
           } else {
@@ -346,7 +363,9 @@ export class Assistant {
           }
           // A newer command waits: this answer is already old.
           if (generation !== this.generation || this.commands.length > 0) continue;
-          this.replies.push(voicePart(reply));
+          const blocks = voiceBlocks(reply);
+          if (blocks.length === 0) this.replies.push(voicePart(reply));
+          else this.replies.push(...blocks.slice(said));
           void this.speakQueue();
         } catch (error) {
           if (generation !== this.generation) return;

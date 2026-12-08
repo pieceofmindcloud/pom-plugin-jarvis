@@ -18,7 +18,12 @@ while it speaks (ending the sentence under way, then answering the new one),
 and it asks the model to end with the spoken version between `[voice]` and
 `[/voice]` (`say.voiceTag`, after `brief` or the operator's `instructions`):
 the Chat keeps the whole answer and Jarvis says only that part (`voicePart`,
-the whole reply when it has none). It transcribes
+the whole reply when it has none). Before each tool call the model announces
+the step in a `[voice]` part too, which Jarvis says as soon as it closes
+(`chat.send` `onProgress`). In a conversation, speech must last 150 ms to
+start a command and 400 ms to be transcribed, and the phrases Whisper writes
+for silence ("Tchau.", "Obrigado.") are no command without the wake word
+(`isHallucination`). It transcribes
 through the network's Whisper model (`audio.transcribe`) and sends the command
 to the POM Chat itself (host SDK 14 `chat.send`, which resolves with the
 reply): the open conversation, with its model, its plugin tools (the model

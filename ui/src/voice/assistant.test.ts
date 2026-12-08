@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Assistant, isEcho, words, type AskOptions, type AssistantDeps, type Config } from "./assistant";
 import type { Phase } from "./channel";
-import type { Command } from "./listener";
+import { isHallucination, type Command } from "./listener";
 
 const config: Config = {
   enabled: true,
@@ -257,5 +257,72 @@ test("in a conversation, speech without the wake word is the next command; its o
   await say();
   assert.deepEqual(asked, ["que horas são", "e amanhã"]);
   end();
+  assistant.dispose();
+});
+
+test("in a conversation, a short noise is not transcribed and Whisper's made-up 'Tchau.' is no command", async () => {
+  let transcribed = 0;
+  const asked: string[] = [];
+  const { assistant, mic } = harness({
+    transcribe: async () => {
+      transcribed += 1;
+      return { text: "Tchau.", language: "pt", duration: 1 };
+    },
+    ask: async (text) => {
+      asked.push(text);
+      return { text: "ok", model: "qwen", session: "s" };
+    },
+  });
+  assistant.configure({ ...config, silence_ms: 300 });
+  assistant.setActive(true);
+  await settle();
+  await assistant.handle({ ...command, text: "primeiro" });
+  await settle();
+  // one loud frame: a knock
+  mic()?.(new Float32Array(2048).fill(0.5));
+  for (let i = 0; i < 6; i += 1) mic()?.(new Float32Array(2048));
+  await settle();
+  assert.equal(transcribed, 0);
+  // real speech that Whisper writes as "Tchau."
+  for (let i = 0; i < 8; i += 1) mic()?.(new Float32Array(2048).fill(0.5));
+  for (let i = 0; i < 6; i += 1) mic()?.(new Float32Array(2048));
+  await settle();
+  // the command was transcribed (the wake word check may transcribe its window too)
+  assert.ok(transcribed >= 1);
+  assert.deepEqual(asked, ["primeiro"]);
+  assert.equal(isHallucination("Tchau!"), true);
+  assert.equal(isHallucination("Obrigado."), true);
+  assert.equal(isHallucination("tchau, desliga o agente"), false);
+  assistant.dispose();
+});
+
+test("each step it announces while the Chat works is said at once, then the rest of the answer", async () => {
+  const spoken: string[] = [];
+  let step: (text: string) => void = () => {};
+  let finish: (value: { text: string; model: string; session: string }) => void = () => {};
+  const { assistant } = harness({
+    ask: (_text, options) =>
+      new Promise((resolve) => {
+        step = options.onProgress ?? (() => {});
+        finish = resolve;
+      }),
+    speak: (text) => {
+      spoken.push(text);
+      return { done: Promise.resolve(), stop: () => {} };
+    },
+  });
+  assistant.configure(config);
+  const handling = assistant.handle(command);
+  await settle();
+  step("[voice] Abrindo o Harness. [/voice]");
+  step("[voice] Abrindo o Harness. [/voice]\n\n[voice] Pedindo ao pi-1"); // not closed yet
+  await settle();
+  assert.deepEqual(spoken, ["Abrindo o Harness."]);
+  step("[voice] Abrindo o Harness. [/voice]\n\n[voice] Pedindo ao pi-1. [/voice]");
+  await settle();
+  finish({ text: "[voice] Abrindo o Harness. [/voice]\n\n[voice] Pedindo ao pi-1. [/voice]\n\nFeito.\n[voice] O pi-1 está verificando. [/voice]", model: "", session: "" });
+  await handling;
+  await settle();
+  assert.deepEqual(spoken, ["Abrindo o Harness.", "Pedindo ao pi-1.", "O pi-1 está verificando."]);
   assistant.dispose();
 });
