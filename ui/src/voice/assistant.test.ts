@@ -314,8 +314,13 @@ test("each step it announces while the Chat works is said at once, then the rest
   assistant.configure(config);
   const handling = assistant.handle(command);
   await settle();
-  step("[voice] Abrindo o Harness. [/voice]");
-  step("[voice] Abrindo o Harness. [/voice]\n\n[voice] Pedindo ao pi-1"); // not closed yet
+  step("[voice] Abrindo o Har");
+  await settle();
+  assert.deepEqual(spoken, []); // half a sentence is not said
+  step("[voice] Abrindo o Harness. Um");
+  await settle();
+  assert.deepEqual(spoken, ["Abrindo o Harness."]); // said before the part closes
+  step("[voice] Abrindo o Harness. [/voice]\n\n[voice] Pedindo ao pi-1"); // not finished yet
   await settle();
   assert.deepEqual(spoken, ["Abrindo o Harness."]);
   step("[voice] Abrindo o Harness. [/voice]\n\n[voice] Pedindo ao pi-1. [/voice]");

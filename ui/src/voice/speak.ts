@@ -27,6 +27,28 @@ export function voiceBlocks(reply: string, closedOnly = false): string[] {
   return [...reply.matchAll(pattern)].map((match) => match[1].trim()).filter(Boolean);
 }
 
+/**
+ * The spoken text of a reply still being written: every `[voice]` part so
+ * far, joined, the open one cut after its last finished sentence (a `.`, `!`,
+ * `?` or `…` followed by a space or a line break), so a word or a tag half
+ * written is never said. `final` keeps everything (the reply is complete).
+ * It only grows while the reply grows, so what was said is a prefix of it.
+ */
+export function voiceSoFar(reply: string, final = false): string {
+  const parts: string[] = [];
+  for (const match of reply.matchAll(/\[voice\]([\s\S]*?)(\[\/voice\]|$)/gi)) {
+    let part = match[1];
+    if (!match[2] && !final) {
+      const ends = [...part.matchAll(/[.!?…]+["')\]]*(?=\s)/g)];
+      const last = ends.at(-1);
+      part = last ? part.slice(0, last.index! + last[0].length) : "";
+    }
+    part = part.replace(/\s+/g, " ").trim();
+    if (part) parts.push(part);
+  }
+  return parts.join(" ");
+}
+
 /** All of `voiceBlocks` joined, or the whole reply without tags when it marks none. */
 export function voicePart(reply: string): string {
   const parts = [...reply.matchAll(/\[voice\]([\s\S]*?)(?:\[\/voice\]|$)/gi)]

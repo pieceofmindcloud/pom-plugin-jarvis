@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { findWakeWord, variantsFrom } from "./wake";
-import { pickVoice, sentences, spokenText, voicePart } from "./speak";
+import { pickVoice, sentences, spokenText, voicePart, voiceSoFar } from "./speak";
 import { isSilenceMark } from "./listener";
 
 test("the wake word is found in what Whisper wrote, with the start of the command", () => {
@@ -125,6 +125,15 @@ test("the spoken part of a reply is what [voice] marks, else the whole reply", (
   assert.equal(voicePart("Antes [voice] sem fechar"), "sem fechar");
   assert.equal(voicePart("Sem marca."), "Sem marca.");
   assert.equal(voicePart("[voice][/voice] resto"), "resto");
+});
+
+test("the spoken text so far is its finished sentences, never half a word or a tag", () => {
+  assert.equal(voiceSoFar("Texto [voice] Abrindo o Har"), "");
+  assert.equal(voiceSoFar("[voice] Abrindo o Harness. Pedi"), "Abrindo o Harness.");
+  assert.equal(voiceSoFar("[voice] Um. [/voice] meio [voice] Dois! Tr"), "Um. Dois!");
+  assert.equal(voiceSoFar("[voice] Versão 3.5 pronta. [/vo"), "Versão 3.5 pronta.");
+  assert.equal(voiceSoFar("[voice] Fim sem ponto", true), "Fim sem ponto");
+  assert.equal(voiceSoFar("Sem marca."), "");
 });
 
 test("captions Whisper writes for noise are not a command", () => {

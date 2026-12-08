@@ -19,8 +19,10 @@ and it asks the model to end with the spoken version between `[voice]` and
 `[/voice]` (`say.voiceTag`, after `brief` or the operator's `instructions`):
 the Chat keeps the whole answer and Jarvis says only that part (`voicePart`,
 the whole reply when it has none). Before each tool call the model announces
-the step in a `[voice]` part too, which Jarvis says as soon as it closes
-(`chat.send` `onProgress`). In a conversation, speech must last 150 ms to
+the step in a `[voice]` part too. Jarvis says the spoken text sentence by
+sentence while it is written (`chat.send` `onProgress`, `voiceSoFar`: a
+finished sentence of an open part is said before the part closes; the tags
+are never said), and the Chat draws those parts as a Voice chip, not text. In a conversation, speech must last 150 ms to
 start a command and 400 ms to be transcribed, and the phrases Whisper writes
 for silence ("Tchau.", "Obrigado.") are no command without the wake word
 (`isHallucination`). It transcribes

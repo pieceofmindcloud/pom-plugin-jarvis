@@ -22,7 +22,7 @@
 import { VoiceListener, type Command, type VoiceSettings, type VoiceState } from "./listener";
 import type { Microphone } from "./audio";
 import type { Phase } from "./channel";
-import { voiceBlocks, voicePart, type Speech } from "./speak";
+import { voicePart, voiceSoFar, type Speech } from "./speak";
 import type { ChatAnswer, Transcript } from "../host/runtime";
 
 export type Target = {
@@ -338,21 +338,25 @@ export class Assistant {
         this.abort = abort;
         try {
           let reply: string;
-          // the [voice] parts already said while the reply was written
-          let said = 0;
+          // the spoken text already queued while the reply was written
+          let said = "";
+          const sayNew = (spoken: string) => {
+            // a reply rewritten mid-way (a new tool round) is not a prefix: wait for the end
+            if (!spoken.startsWith(said) || spoken.length === said.length) return;
+            const fresh = spoken.slice(said.length).trim();
+            said = spoken;
+            if (fresh) this.replies.push(fresh);
+            void this.speakQueue();
+          };
           if (config.target.kind === "chat") {
             const answer = await this.deps.ask(command.text, {
               model: config.target.chat_model || undefined,
               system: this.instruction(config),
               signal: abort.signal,
-              // Each step it announces ("[voice] Opening the Harness. [/voice]") is said as it comes.
+              // What it says ([voice] parts) is said sentence by sentence while it is written.
               onProgress: (text) => {
                 if (generation !== this.generation || this.commands.length > 0 || this.abort !== abort) return;
-                const blocks = voiceBlocks(text, true);
-                if (blocks.length <= said) return;
-                this.replies.push(...blocks.slice(said));
-                said = blocks.length;
-                void this.speakQueue();
+                sayNew(voiceSoFar(text));
               },
             });
             reply = answer.text;
@@ -363,10 +367,18 @@ export class Assistant {
           }
           // A newer command waits: this answer is already old.
           if (generation !== this.generation || this.commands.length > 0) continue;
-          const blocks = voiceBlocks(reply);
-          if (blocks.length === 0) this.replies.push(voicePart(reply));
-          else this.replies.push(...blocks.slice(said));
-          void this.speakQueue();
+          const spoken = voiceSoFar(reply, true);
+          if (!spoken) {
+            // no [voice] part: the whole reply, as before
+            this.replies.push(voicePart(reply));
+            void this.speakQueue();
+          } else if (spoken.startsWith(said)) sayNew(spoken);
+          else {
+            // said part of a text the model rewrote: say the rest of the final one
+            const rest = spoken.length > said.length ? spoken.slice(said.length).trim() : "";
+            if (rest) this.replies.push(rest);
+            void this.speakQueue();
+          }
         } catch (error) {
           if (generation !== this.generation) return;
           this.fail(error instanceof Error ? error.message : String(error));
