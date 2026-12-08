@@ -1,0 +1,116 @@
+/* Nothing is global: every rule hangs off .pb-page (the settings screen) or
+   .pb-overlay (the assistant over every screen), and ui/build.mjs renames the
+   "pb-" prefix to the plugin code. Colours come from the POM theme tokens
+   (RGB triplets), so light and dark follow the panel. */
+
+/* ---- settings screen ---- */
+.pb-page { display: flex; flex-direction: column; gap: 1rem; }
+.pb-page .pb-form { display: flex; flex-direction: column; gap: 0.9rem; padding: 0 1rem 1rem; }
+.pb-page .pb-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 0.75rem; }
+.pb-page .pb-field { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.85rem; }
+.pb-page .pb-field > span { font-weight: 500; }
+.pb-page .pb-field small, .pb-page .pb-form > small { color: rgb(var(--muted)); font-size: 0.75rem; }
+.pb-page .pb-input { height: 2.1rem; padding: 0 0.6rem; border-radius: 0.4rem; border: 1px solid rgb(var(--line)); background: transparent; color: inherit; font: inherit; }
+.pb-page .pb-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.pb-page .pb-check { display: flex; align-items: center; gap: 0.5rem; font-size: 0.85rem; }
+.pb-page .pb-note { margin: 0; color: rgb(var(--muted)); font-size: 0.85rem; }
+.pb-page .pb-list { margin: 0; padding-left: 1.2rem; font-size: 0.8rem; color: rgb(var(--muted)); }
+.pb-page .pb-muted { color: rgb(var(--muted)); font-size: 0.75rem; }
+.pb-error { margin: 0; color: rgb(var(--rose)); font-size: 0.85rem; }
+
+/* ---- the assistant over every screen ---- */
+.pb-overlay { position: absolute; inset: 0; pointer-events: none; }
+
+.pb-overlay .pb-mark {
+  pointer-events: auto;
+  position: absolute;
+  right: 1rem;
+  bottom: calc(var(--pom-dock-space, 0px) + 1rem);
+  width: 2rem;
+  height: 2rem;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgb(var(--line));
+  background: rgb(var(--surface) / 0.75);
+  color: rgb(var(--faint));
+  backdrop-filter: blur(10px);
+  cursor: pointer;
+  opacity: 0.7;
+  transition: opacity 0.2s, color 0.2s;
+}
+.pb-overlay .pb-mark:hover { opacity: 1; }
+.pb-overlay .pb-mark-on { color: rgb(var(--aqua)); }
+.pb-overlay .pb-mark-on::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: inherit;
+  border: 1px solid rgb(var(--aqua) / 0.5);
+  animation: pb-breathe 3s ease-in-out infinite;
+}
+
+.pb-overlay .pb-assistant {
+  pointer-events: auto;
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--pom-dock-space, 0px) + 1.5rem);
+  width: min(34rem, calc(100% - 2rem));
+  transform: translateX(-50%);
+  padding: 0.9rem 1.1rem 1rem;
+  border-radius: 1.5rem;
+  border: 1px solid rgb(var(--line) / 0.8);
+  background: rgb(var(--surface) / 0.72);
+  backdrop-filter: blur(22px) saturate(1.4);
+  box-shadow: 0 18px 60px rgb(0 0 0 / 0.35);
+  cursor: pointer;
+  overflow: hidden;
+  animation: pb-rise 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+
+.pb-overlay .pb-assistant-glow {
+  position: absolute;
+  inset: -40%;
+  background: conic-gradient(from 0deg, rgb(var(--iris) / 0.35), rgb(var(--aqua) / 0.3), rgb(var(--lime) / 0.25), rgb(var(--sky) / 0.3), rgb(var(--iris) / 0.35));
+  filter: blur(40px);
+  opacity: 0.35;
+  pointer-events: none;
+}
+.pb-overlay .pb-assistant-thinking .pb-assistant-glow { opacity: 0.7; animation: pb-spin 3.2s linear infinite; }
+.pb-overlay .pb-assistant-speaking .pb-assistant-glow { opacity: 0.55; animation: pb-spin 8s linear infinite; }
+.pb-overlay .pb-assistant-error { border-color: rgb(var(--rose) / 0.6); }
+.pb-overlay .pb-assistant-error .pb-assistant-glow { background: rgb(var(--rose) / 0.3); }
+
+.pb-overlay .pb-waves { position: relative; display: block; width: 100%; height: 5.5rem; }
+
+.pb-overlay .pb-assistant-text { position: relative; text-align: center; }
+.pb-overlay .pb-assistant-detail {
+  font-size: 0.7rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgb(var(--muted));
+}
+.pb-overlay .pb-assistant-text p {
+  margin: 0.35rem 0 0;
+  max-height: 6.5em;
+  overflow-y: auto;
+  font-size: 0.95rem;
+  line-height: 1.45;
+  color: rgb(var(--fg));
+}
+
+@keyframes pb-rise {
+  from { opacity: 0; transform: translate(-50%, 1.5rem) scale(0.96); }
+  to { opacity: 1; transform: translate(-50%, 0) scale(1); }
+}
+@keyframes pb-spin { to { transform: rotate(360deg); } }
+@keyframes pb-breathe {
+  0%, 100% { opacity: 0.2; transform: scale(1); }
+  50% { opacity: 0.8; transform: scale(1.12); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pb-overlay .pb-assistant,
+  .pb-overlay .pb-assistant-glow,
+  .pb-overlay .pb-mark-on::after { animation: none; }
+}

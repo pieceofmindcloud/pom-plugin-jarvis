@@ -1,0 +1,68 @@
+# Jarvis
+
+The POM's voice assistant (`plugin_code: jarvis`): say the wake word on any
+screen of the panel, it listens, sends the command to the Chat or to the
+Harness and answers aloud. A native `cdylib` loaded by `pom-plugin-host`, with
+its menu, screens and i18n embedded in the binary. Design:
+`docs/superpowers/specs/2026-12-07-voice-assistant-design.md` in the POM
+repository.
+
+The browser does the listening, thinking and speaking: the overlay claims the
+POM's `shell.overlay` slot (host SDK 12) and draws itself over every screen,
+in the one tab that leads (`voice.leader`). It transcribes through the
+network's Whisper model (`audio.transcribe`), asks the Chat without its screen
+(`chat.ask`) and speaks with the browser's `speechSynthesis` until
+`pom-plugin-tts` serves voices. The library keeps the settings and delivers a
+command to another plugin through the node's `host_api`.
+
+## Layout
+
+| Path | What it is |
+|---|---|
+| `src/abi.rs` | C ABI v1 boundary (`create`, `ingest`, `query`, `free_buffer`, `shutdown`) |
+| `src/lib.rs` | entry `pom_jarvis_plugin_v1` and the operation dispatch |
+| `src/context.rs` | `host.configure`: gateway, workspace root, host API, preferences |
+| `src/assistant.rs` | settings (`settings.json`, migrated once from the Whisper plugin's `voice.json`), targets, delivery to the Harness (`harness.start_agent`), an event (`jarvis.command`) or a tool |
+| `src/http.rs` | the loopback HTTP client for `host_api` |
+| `ui/src/screens/Overlay.tsx` | the `shell.overlay` component: the mark, the card, Esc, `jarvis.say` |
+| `ui/src/screens/Waves.tsx` | the canvas waves that follow the voice |
+| `ui/src/screens/Main.tsx` | the settings screen |
+| `ui/src/voice/` | microphone and WAV (`audio.ts`), wake word (`wake.ts`), the loop (`listener.ts`), the phases (`assistant.ts`), speech (`speak.ts`), the screen/overlay channel (`channel.ts`) |
+| `ui/manifest.json` | `pom-plugin-ui/v1`: menu, routes, screens, i18n, docs, assets |
+| `ui/src/host/` | the only code that reads `__POM_HOST__` (SDK helpers, `ready()`) |
+| `ui/src/screens/` | one export per screen named in the manifest |
+| `i18n/` | catalogs with bare keys; the build prefixes `jarvis.` |
+| `release/manifest.json` | release contract: ABI, `feature_set`, preferences schema |
+| `scripts/` | UI build, native build, packaging, CI plan, license server upload |
+| `tests/contract.rs` | static contract checks of both manifests |
+| `ui/src/**/*.test.ts` | the UI logic tests, on Node's runner (`scripts/test-ui.sh`) |
+
+## Build and verify
+
+```bash
+scripts/build-ui.sh
+scripts/test-ui.sh
+POM_UI_REQUIRE_DIST=1 cargo test --locked
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+tests/test_ci_plan.sh
+scripts/package.sh --platform linux-x86_64 --version 0.1.0
+```
+
+`scripts/package.sh` writes `dist-release/pom-plugin-jarvis-<platform>.<ext>`, its
+metadata and `pom-plugin-<platform>.json`, the manifest a GitHub release
+attaches so the POM can install it from **Plugins > Add from GitHub**.
+
+## Release
+
+Run the **Publish plugin release** workflow with the platforms and a
+`vX.Y.Z` tag per platform. A prerelease stays on GitHub; a stable release is
+also uploaded to the license server (`POM_RELEASE_TOKEN`, `POM_RELEASE_API`
+secrets), the POM's fallback when GitHub refuses or rate-limits.
+
+## Local development in a POM node
+
+With `POM_DEV_MODE=1` and this repository mounted next to the POM (under
+`/opt/pom/dev-plugins`), **Plugins** offers a rebuild that runs the
+`development.rebuild` steps of `ui/manifest.json`, then `cargo build`, and
+installs the result without a license.

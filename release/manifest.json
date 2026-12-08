@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "plugin_code": "jarvis",
+  "plugin_abi": 1,
+  "feature_set": [
+    "jarvis.core"
+  ],
+  "preferences": {
+    "storage_directory": {
+      "label": "Plugin data directory",
+      "default": null
+    }
+  },
+  "sandbox": {
+    "network": "loopback",
+    "listen": "loopback",
+    "gpu": false
+  }
+}

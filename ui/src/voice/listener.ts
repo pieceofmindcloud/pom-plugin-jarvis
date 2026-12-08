@@ -1,0 +1,227 @@
+/**
+ * The listening loop (moved from the Whisper plugin's screen). While idle it
+ * keeps the last seconds of audio and, whenever someone speaks, transcribes a
+ * short window and looks for the wake word. Once heard it records the command
+ * until a silence (or the time limit), transcribes it and hands the text
+ * over. One transcription at a time. While the assistant thinks or speaks the
+ * loop is paused: frames are dropped, so it never hears its own voice.
+ */
+import { concat, encodeWav, loudness, openMicrophone, SAMPLE_RATE, type Microphone } from "./audio";
+import { findWakeWord } from "./wake";
+import type { Transcript } from "../host/runtime";
+
+export type VoiceSettings = {
+  wake_words: string[];
+  variants: string[];
+  model: string;
+  language: string;
+  silence_ms: number;
+  max_seconds: number;
+  sensitivity: number;
+};
+
+export type VoiceState = "off" | "listening" | "heard" | "recording" | "transcribing" | "error";
+
+export type Command = { text: string; wake_word: string; language: string; duration: number; at: string };
+
+type Transcribe = (file: Blob, model: string, language: string) => Promise<Transcript>;
+
+/** Seconds of audio the wake window holds. */
+const WINDOW_S = 2.5;
+/** How often a window is checked while someone speaks. */
+const CHECK_EVERY_S = 1;
+
+export type ListenerEvents = {
+  onState: (state: VoiceState, detail?: string) => void;
+  onCommand: (command: Command) => void;
+  /** Loudness of every frame, 0..1, for the waves. */
+  onLevel?: (level: number) => void;
+};
+
+export class VoiceListener {
+  private mic: Microphone | null = null;
+  private ring: Float32Array[] = [];
+  private command: Float32Array[] = [];
+  private state: VoiceState = "off";
+  private busy = false;
+  private paused = false;
+  private sinceCheck = 0;
+  private spokeSinceCheck = false;
+  private quietFor = 0;
+  private recordedFor = 0;
+  private heardWord = "";
+  private prefix = "";
+
+  constructor(
+    private settings: VoiceSettings,
+    private transcribe: Transcribe,
+    private events: ListenerEvents,
+    private openMic: () => Promise<Microphone> = openMicrophone,
+  ) {}
+
+  update(settings: VoiceSettings) {
+    this.settings = settings;
+  }
+
+  /** Loudness above which a frame counts as speech; higher sensitivity, lower bar. */
+  private get threshold(): number {
+    return 0.03 - this.settings.sensitivity * 0.022;
+  }
+
+  get running(): boolean {
+    return this.mic !== null;
+  }
+
+  async start() {
+    if (this.mic) return;
+    this.mic = await this.openMic();
+    this.mic.onFrame((frame) => this.frame(frame));
+    this.set("listening");
+  }
+
+  stop() {
+    this.mic?.stop();
+    this.mic = null;
+    this.ring = [];
+    this.command = [];
+    this.set("off");
+  }
+
+  /** Drops the frames (the assistant thinks or speaks); `false` listens for the wake word again. */
+  pause(paused: boolean) {
+    this.paused = paused;
+    this.ring = [];
+    this.command = [];
+    this.sinceCheck = 0;
+    this.spokeSinceCheck = false;
+    if (!paused && this.mic && this.state !== "listening") this.set("listening");
+  }
+
+  /** Back to waiting for the wake word, dropping a command being recorded. */
+  cancel() {
+    this.command = [];
+    if (this.mic) this.set("listening");
+  }
+
+  private set(state: VoiceState, detail?: string) {
+    this.state = state;
+    this.events.onState(state, detail);
+  }
+
+  /** Exposed for tests: one frame of microphone audio. */
+  frame(frame: Float32Array) {
+    if (this.paused) return;
+    const seconds = frame.length / SAMPLE_RATE;
+    const level = loudness(frame);
+    this.events.onLevel?.(Math.min(1, level * 8));
+    const speaking = level > this.threshold;
+    if (this.state === "recording" || this.state === "heard") {
+      this.command.push(frame);
+      this.recordedFor += seconds;
+      this.quietFor = speaking ? 0 : this.quietFor + seconds;
+      const silent = this.quietFor * 1000 >= this.settings.silence_ms && this.recordedFor > 0.6;
+      if (speaking && this.state === "heard") this.set("recording");
+      if (silent || this.recordedFor >= this.settings.max_seconds) void this.finishCommand();
+      return;
+    }
+    if (this.state !== "listening") return;
+    this.ring.push(frame);
+    let held = this.ring.reduce((n, f) => n + f.length, 0) / SAMPLE_RATE;
+    while (held > WINDOW_S && this.ring.length > 1) {
+      held -= this.ring.shift()!.length / SAMPLE_RATE;
+    }
+    this.sinceCheck += seconds;
+    this.spokeSinceCheck ||= speaking;
+    if (this.sinceCheck >= CHECK_EVERY_S && this.spokeSinceCheck && !this.busy) {
+      this.sinceCheck = 0;
+      this.spokeSinceCheck = false;
+      void this.checkWindow(concat(this.ring));
+    } else if (this.sinceCheck >= CHECK_EVERY_S) {
+      this.sinceCheck = 0;
+      this.spokeSinceCheck = false;
+    }
+  }
+
+  private async checkWindow(samples: Float32Array) {
+    const { wake_words, variants, model, language, sensitivity } = this.settings;
+    if (!model || wake_words.length === 0) return;
+    this.busy = true;
+    try {
+      const heard = await this.transcribe(encodeWav(samples), model, language);
+      if (this.state !== "listening" || this.paused) return;
+      const match = findWakeWord(heard.text, wake_words, variants, sensitivity);
+      if (match) {
+        this.heardWord = match.word;
+        this.prefix = match.rest;
+        this.command = [];
+        this.recordedFor = 0;
+        this.quietFor = 0;
+        this.ring = [];
+        this.set("heard", match.word);
+      }
+    } catch (error) {
+      this.fail(error);
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private async finishCommand() {
+    const samples = concat(this.command);
+    this.command = [];
+    this.set("transcribing");
+    const { model, language } = this.settings;
+    try {
+      const heard = await this.transcribe(encodeWav(samples), model, language);
+      // what followed the wake word in its own window, then the recording
+      const text = [this.prefix, heard.text.trim()].filter(Boolean).join(" ");
+      if (text && !isSilenceMark(text)) {
+        this.events.onCommand({
+          text,
+          wake_word: this.heardWord,
+          language: heard.language,
+          duration: heard.duration,
+          at: new Date().toISOString(),
+        });
+      } else if (this.mic) {
+        this.set("listening");
+      }
+    } catch (error) {
+      this.fail(error);
+    }
+  }
+
+  private fail(error: unknown) {
+    this.set("error", error instanceof Error ? error.message : String(error));
+    window.setTimeout(() => this.mic && this.state === "error" && this.set("listening"), 3000);
+  }
+}
+
+/** Whisper writes these for silence or noise; they are not a command. */
+export function isSilenceMark(text: string): boolean {
+  return /^[\s[(]*(blank_audio|silence|music|m[uú]sica|sil[eê]ncio|inaudible|noise)[\s\])]*\.?$/i.test(text.trim());
+}
+
+/** One take of the enrollment: records until a silence after speech, at most `max_s`. */
+export async function recordTake(sensitivity: number, max_s = 4): Promise<Float32Array> {
+  const mic = await openMicrophone();
+  const frames: Float32Array[] = [];
+  const threshold = 0.03 - sensitivity * 0.022;
+  return new Promise((resolve) => {
+    let spoke = false;
+    let quiet = 0;
+    let total = 0;
+    mic.onFrame((frame) => {
+      const seconds = frame.length / SAMPLE_RATE;
+      frames.push(frame);
+      total += seconds;
+      const loud = loudness(frame) > threshold;
+      spoke ||= loud;
+      quiet = loud ? 0 : quiet + seconds;
+      if ((spoke && quiet > 0.7) || total >= max_s) {
+        mic.stop();
+        resolve(concat(frames));
+      }
+    });
+  });
+}

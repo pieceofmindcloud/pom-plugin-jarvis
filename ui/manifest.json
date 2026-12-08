@@ -1,0 +1,88 @@
+{
+  "schema": "pom-plugin-ui/v1",
+  "plugin_code": "jarvis",
+  "lifecycle": "resident",
+  "icon_image": "ui/icon.png",
+  "description": {
+    "en": "Voice assistant: say the wake word on any screen, it listens, asks the Chat or the Harness and answers aloud.",
+    "pt-BR": "Assistente de voz: diga a palavra de ativação em qualquer tela, ele ouve, pergunta ao Chat ou ao Harness e responde em voz alta."
+  },
+  "screenshots": [
+    "docs/screenshots/main.png"
+  ],
+  "documentation": {
+    "guides": [
+      {
+        "id": "getting-started",
+        "title": {
+          "en": "Getting started",
+          "pt-BR": "Primeiros passos"
+        },
+        "asset": "docs/getting-started.md"
+      }
+    ],
+    "reference": []
+  },
+  "menu": [
+    {
+      "id": "jarvis",
+      "label": {
+        "en": "Jarvis",
+        "pt-BR": "Jarvis"
+      },
+      "icon": "messages-square",
+      "to": "/main"
+    }
+  ],
+  "routes": [
+    {
+      "path": "/main",
+      "screen": "main",
+      "full_bleed": false
+    }
+  ],
+  "screens": {
+    "main": {
+      "module": "ui/screens.js",
+      "export": "main",
+      "styles": [
+        "ui/plugin.css"
+      ]
+    },
+    "overlay": {
+      "module": "ui/screens.js",
+      "export": "overlay",
+      "styles": [
+        "ui/plugin.css"
+      ]
+    }
+  },
+  "i18n": {
+    "en": "i18n/en.json",
+    "pt-BR": "i18n/pt-BR.json"
+  },
+  "development": {
+    "rebuild": [
+      {
+        "run": [
+          "scripts/dev-ui.sh"
+        ],
+        "os": [
+          "linux",
+          "macos"
+        ]
+      }
+    ]
+  },
+  "assets": [
+    "ui/screens.js",
+    "ui/plugin.css",
+    "ui/icon.png",
+    "i18n/en.json",
+    "i18n/pt-BR.json",
+    "docs/getting-started.md"
+  ],
+  "slots": {
+    "shell.overlay": "overlay"
+  }
+}
