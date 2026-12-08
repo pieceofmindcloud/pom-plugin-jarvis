@@ -40,6 +40,7 @@ function harness(overrides: Partial<AssistantDeps> = {}) {
     onLevel: () => {},
     t: (key, values) => (values ? `${key} ${JSON.stringify(values)}` : key),
     openMic: async () => ({ onFrame: (handler) => (frames = handler), stop: () => (frames = null) }),
+    toolSteps: true,
     ...overrides,
   };
   const assistant = new Assistant(deps);
@@ -80,6 +81,9 @@ test("a Chat command thinks, then speaks the reply, asking for a short one", asy
   assert.ok(phases.some(([p, text]) => p === "thinking" && text === "que horas são"));
   assert.deepEqual(spoken, ["resposta a que horas são"]);
   assert.equal(asked[0].system, "say.brief say.voiceTag");
+  // an older POM tells no tool call: the model announces them itself
+  const older = harness({ toolSteps: false });
+  assert.equal(older.assistant.instruction(config), "say.brief say.voiceTagSteps");
   assistant.configure({ ...config, instructions: "Fale como um pirata." });
   await assistant.handle(command);
   await settle();

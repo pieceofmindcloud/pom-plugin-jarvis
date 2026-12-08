@@ -184,3 +184,24 @@ test("a misspelled voice tag still marks what is said", () => {
   assert.equal(soFar("Vou criar a imagem do shih tzu dormindo.[/voice>\n\nPrompt longo"), "Vou criar a imagem do shih tzu dormindo.");
   assert.equal(partOf("[voice]Oi.[/voice>"), "Oi.");
 });
+
+import { StepNarrator, stepKind, STEP_GAP_MS } from "./steps";
+
+test("of many tool calls only a few steps are said", () => {
+  assert.equal(stepKind("pom__plugins"), null);
+  assert.equal(stepKind("pom__open_plugin"), null);
+  assert.equal(stepKind("harness__list_agents"), null);
+  assert.equal(stepKind("harness__send_message"), "send");
+  assert.equal(stepKind("harness__read_agent"), "read");
+  const t = (key: string, values?: Record<string, unknown>) => `${key} ${values?.plugin ?? ""}`.trim();
+  const steps = new StepNarrator(t);
+  const calls = ["pom__plugins", "pom__open_plugin", "harness__list_agents", "harness__send_message", "harness__read_agent", "harness__read_agent"];
+  let now = 0;
+  const said = calls.map((name) => steps.heard(name, (now += STEP_GAP_MS))).filter(Boolean);
+  assert.deepEqual(said, ["say.step.send harness", "say.step.read harness"]);
+  // never more than two a reply, nor two close together
+  assert.equal(steps.heard("openmausbot__send", (now += STEP_GAP_MS)), null);
+  const quick = new StepNarrator(t);
+  assert.ok(quick.heard("harness__send_message", 0));
+  assert.equal(quick.heard("harness__read_agent", 1000), null);
+});

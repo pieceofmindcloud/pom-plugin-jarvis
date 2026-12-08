@@ -24,6 +24,7 @@ import type { Microphone } from "./audio";
 import type { Phase } from "./channel";
 import { hasVoice, voicePart, voiceSoFar, type Speech } from "./speak";
 import type { ChatAnswer, Transcript } from "../host/runtime";
+import { StepNarrator } from "./steps";
 import { findRoutines, matchRoutine, stepText, type Routine } from "./routine";
 
 export type Target = {
@@ -66,6 +67,8 @@ export type AskOptions = {
    * (host 15). Empty: the chip alone (a second routine of the same phrase).
    */
   said?: string;
+  /** Each tool call of the reply, by its OpenAI name, as the Chat starts it (host 15). */
+  onTool?: (name: string) => void;
 };
 
 export type AssistantDeps = {
@@ -79,6 +82,12 @@ export type AssistantDeps = {
   onLevel: (level: number) => void;
   t: (key: string, values?: Record<string, unknown>) => string;
   openMic?: () => Promise<Microphone>;
+  /**
+   * The Chat tells each tool call as it starts (host 15): the assistant says
+   * the worthwhile ones itself (`steps.ts`) and the model is not asked to
+   * announce them. Without it the model announces each call in text.
+   */
+  toolSteps?: boolean;
 };
 
 /** How long an error stays on screen. */
@@ -403,6 +412,7 @@ export class Assistant {
             const replies = await Promise.all(named.map((r) => this.runRoutine(r, "", command, abort.signal, said)));
             reply = joinReplies(replies);
           } else if (config.target.kind === "chat") {
+            const steps = new StepNarrator(this.deps.t);
             const answer = await this.deps.ask(command.text, {
               model: config.target.chat_model || undefined,
               system: this.instruction(config),
@@ -411,6 +421,14 @@ export class Assistant {
               onProgress: (text) => {
                 if (generation !== this.generation || this.commands.length > 0 || this.abort !== abort) return;
                 sayNew(voiceSoFar(text));
+              },
+              // A few of the tools it runs are said, not each one (`steps.ts`).
+              onTool: (name) => {
+                if (generation !== this.generation || this.commands.length > 0 || this.abort !== abort) return;
+                const line = steps.heard(name);
+                if (!line) return;
+                this.replies.push(line);
+                void this.speakQueue();
               },
             });
             reply = answer.text;
@@ -486,7 +504,7 @@ export class Assistant {
   instruction(config: Config): string | undefined {
     // The spoken part is marked, so the Chat keeps the whole answer and the
     // voice says only its short version (`voicePart`).
-    let voice = this.deps.t("say.voiceTag");
+    let voice = this.deps.t(this.deps.toolSteps ? "say.voiceTag" : "say.voiceTagSteps");
     // What it said lately, with how long ago, so the model does not say it again.
     const now = Date.now();
     const recent = this.history().slice(-RECENT_IN_INSTRUCTION);

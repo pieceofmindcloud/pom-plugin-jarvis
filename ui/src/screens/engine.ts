@@ -100,9 +100,11 @@ const assistant = new Assistant({
   // without the Chat screen and without tools (`chat.ask`).
   ask: async (text, options) =>
     hostVersion() >= 14
-      ? { text: await chatSend(text, options.system, options.onProgress, options.said), model: "", session: "" }
+      ? { text: await chatSend(text, options.system, options.onProgress, options.said, options.onTool), model: "", session: "" }
       : chatAsk(text, options),
   deliver,
+  // POM 15 tells each tool call: the assistant says a few, the model announces none
+  toolSteps: hostVersion() >= 15,
   speak: (words, onLevel) =>
     say(spokenText(words, translate("say.code")), {
       voice: state.config?.voice ?? "",
