@@ -158,3 +158,20 @@ test("a command that starts with a routine's phrase runs it, with the rest", () 
   assert.equal(stepText({ target: morning.steps[0].target, text: "Resumo: {text}" }, "agenda"), "Resumo: agenda");
   assert.equal(stepText({ target: morning.steps[0].target, text: "" }, "agenda"), "agenda");
 });
+
+import { findRoutines } from "./routine";
+import { joinReplies } from "./assistant";
+
+test("a command that names routines anywhere runs each of them, in the order said", () => {
+  const weather = { ...newRoutine("Previsão do tempo"), phrases: ["previsão do tempo"] };
+  const news = { ...newRoutine("Notícias"), phrases: ["notícias"] };
+  const found = findRoutines("Veja as notícias e a previsão do tempo.", [weather, news]);
+  assert.deepEqual(found.map((r) => r.id), [news.id, weather.id]);
+  assert.deepEqual(findRoutines("gere uma imagem", [weather, news]), []);
+  assert.deepEqual(findRoutines("as notícias", [{ ...news, enabled: false }]), []);
+});
+
+test("answers of routines run together keep every spoken part", () => {
+  assert.equal(joinReplies(["a", "", "b"]), "a\n\nb");
+  assert.equal(joinReplies(["[voice]x[/voice] long", "y"]), "[voice]x[/voice] long\n\n[voice]y[/voice]");
+});

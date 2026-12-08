@@ -24,7 +24,7 @@ import type { Microphone } from "./audio";
 import type { Phase } from "./channel";
 import { voicePart, voiceSoFar, type Speech } from "./speak";
 import type { ChatAnswer, Transcript } from "../host/runtime";
-import { matchRoutine, stepText, type Routine } from "./routine";
+import { findRoutines, matchRoutine, stepText, type Routine } from "./routine";
 
 export type Target = {
   kind: "chat" | "harness" | "plugin" | "tool";
@@ -387,8 +387,13 @@ export class Assistant {
             void this.speakQueue();
           };
           const routine = matchRoutine(command.text, config.routines ?? [], config.sensitivity);
+          const named = routine ? [] : findRoutines(command.text, config.routines ?? [], config.sensitivity);
           if (routine) {
             reply = await this.runRoutine(routine.routine, routine.rest, command, abort.signal);
+          } else if (named.length > 0) {
+            // Several routines named in one command run at the same time; their answers are said in order.
+            const replies = await Promise.all(named.map((r) => this.runRoutine(r, "", command, abort.signal)));
+            reply = joinReplies(replies);
           } else if (config.target.kind === "chat") {
             const answer = await this.deps.ask(command.text, {
               model: config.target.chat_model || undefined,
@@ -568,4 +573,15 @@ export class Assistant {
     this.listener?.stop();
     this.listener = null;
   }
+}
+
+/**
+ * The answers of routines run together, in order. Answers with `[voice]`
+ * parts keep only those, so the spoken result is every routine's voice part.
+ */
+export function joinReplies(replies: string[]): string {
+  const kept = replies.map((r) => r.trim()).filter(Boolean);
+  if (kept.length <= 1) return kept[0] ?? "";
+  if (!kept.some((r) => /\[voice\]/i.test(r))) return kept.join("\n\n");
+  return kept.map((r) => (/\[voice\]/i.test(r) ? r : `[voice]${r}[/voice]`)).join("\n\n");
 }

@@ -262,7 +262,10 @@ export class VoiceListener {
     try {
       const heard = await this.transcribe(encodeWav(samples), model, language);
       // what followed the wake word in its own window, then the recording
-      let text = [prefix, heard.text.trim()].filter(Boolean).join(" ");
+      // Silence after the wake word comes back as a made-up phrase ("Obrigado."):
+      // a recording with almost no voice, or only such a phrase, adds nothing.
+      const recorded = voiced < MIN_VOICED_S || isHallucination(heard.text) ? "" : heard.text.trim();
+      let text = [prefix, recorded].filter(Boolean).join(" ");
       if (!word) {
         // In a conversation the wake word may still be said: drop it.
         const match = findWakeWord(text, wake_words, variants, sensitivity);
@@ -272,8 +275,8 @@ export class VoiceListener {
           text = match.rest;
         }
       }
-      // Without the wake word, what Whisper writes for silence or noise is no command.
-      if (text && !isSilenceMark(text) && (word || !isHallucination(text))) {
+      // What Whisper writes for silence or noise is no command, wake word or not.
+      if (text && !isSilenceMark(text) && !isHallucination(text)) {
         this.events.onCommand({
           text,
           wake_word: word,

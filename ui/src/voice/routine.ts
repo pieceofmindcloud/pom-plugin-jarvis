@@ -48,6 +48,33 @@ export function matchRoutine(command: string, routines: Routine[], sensitivity =
   return best?.match ?? null;
 }
 
+/**
+ * Every routine a command names anywhere ("veja as notícias e a previsão do
+ * tempo" names two), in the order they were said, for when no routine opens
+ * the command. Each runs with no `{text}`.
+ */
+export function findRoutines(command: string, routines: Routine[], sensitivity = 0.5): Routine[] {
+  const heard = normalize(command).split(" ").filter(Boolean);
+  const found: { routine: Routine; at: number }[] = [];
+  for (const routine of routines) {
+    if (!routine.enabled || routine.steps.length === 0) continue;
+    let first = -1;
+    for (const phrase of routine.phrases) {
+      const wanted = normalize(phrase);
+      const size = wanted.split(" ").filter(Boolean).length;
+      if (size === 0) continue;
+      for (let at = 0; at + size <= heard.length; at += 1) {
+        const said = heard.slice(at, at + size).join(" ");
+        if (editDistance(said, wanted) > tolerance(wanted.length, sensitivity)) continue;
+        if (first < 0 || at < first) first = at;
+        break;
+      }
+    }
+    if (first >= 0) found.push({ routine, at: first });
+  }
+  return found.sort((a, b) => a.at - b.at).map((f) => f.routine);
+}
+
 /** A step's text with `{text}` filled; a step with no text sends what was said. */
 export function stepText(step: RoutineStep, rest: string): string {
   const template = step.text.trim();
