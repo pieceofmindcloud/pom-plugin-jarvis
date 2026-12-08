@@ -22,7 +22,7 @@
 import { VoiceListener, type Command, type VoiceSettings, type VoiceState } from "./listener";
 import type { Microphone } from "./audio";
 import type { Phase } from "./channel";
-import { voicePart, voiceSoFar, type Speech } from "./speak";
+import { hasVoice, voicePart, voiceSoFar, type Speech } from "./speak";
 import type { ChatAnswer, Transcript } from "../host/runtime";
 import { findRoutines, matchRoutine, stepText, type Routine } from "./routine";
 
@@ -416,7 +416,7 @@ export class Assistant {
           const spoken = voiceSoFar(reply, true);
           if (!spoken) {
             // No [voice] part: the whole reply, as before. An empty one: nothing new to say.
-            if (!/\[voice\]/i.test(reply)) this.replies.push(voicePart(reply));
+            if (!hasVoice(reply)) this.replies.push(voicePart(reply));
             void this.speakQueue();
           } else if (spoken.startsWith(said)) sayNew(spoken);
           else {
@@ -582,6 +582,6 @@ export class Assistant {
 export function joinReplies(replies: string[]): string {
   const kept = replies.map((r) => r.trim()).filter(Boolean);
   if (kept.length <= 1) return kept[0] ?? "";
-  if (!kept.some((r) => /\[voice\]/i.test(r))) return kept.join("\n\n");
-  return kept.map((r) => (/\[voice\]/i.test(r) ? r : `[voice]${r}[/voice]`)).join("\n\n");
+  if (!kept.some(hasVoice)) return kept.join("\n\n");
+  return kept.map((r) => (hasVoice(r) ? r : `[voice]${r}[/voice]`)).join("\n\n");
 }

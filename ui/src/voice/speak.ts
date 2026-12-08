@@ -22,9 +22,28 @@ export type SpeakOptions = {
  * (the Chat shows the whole answer, the voice says its spoken version), or
  * the whole reply when it has none. An unclosed tag runs to the end.
  */
+// Models misspell the tags now and then (`[/voice>`, `</voice>`, `<voice>`): any of those counts.
+const OPEN = String.raw`(?:\[\s*voice\s*[\]>]|<\s*voice\s*>)`;
+const CLOSE = String.raw`(?:\[\s*\/\s*voice\s*[\]>]|<\s*\/\s*voice\s*>)`;
+const OPEN_ONLY = new RegExp(OPEN, "i");
+const ANY_TAG = new RegExp(`${OPEN}|${CLOSE}`, "gi");
+const voiceRe = (closedOnly: boolean) =>
+  new RegExp(`${OPEN}([\\s\\S]*?)(${CLOSE}${closedOnly ? "" : "|$"})`, "gi");
+
+const CLOSE_ONLY = new RegExp(CLOSE, "i");
+
+/** A reply that closes a spoken part it never opened opens it at the start. */
+function opened(reply: string): string {
+  return !OPEN_ONLY.test(reply) && CLOSE_ONLY.test(reply) ? `[voice]${reply}` : reply;
+}
+
+/** Whether a reply marks a spoken part. */
+export function hasVoice(reply: string): boolean {
+  return OPEN_ONLY.test(reply) || CLOSE_ONLY.test(reply);
+}
+
 export function voiceBlocks(reply: string, closedOnly = false): string[] {
-  const pattern = closedOnly ? /\[voice\]([\s\S]*?)\[\/voice\]/gi : /\[voice\]([\s\S]*?)(?:\[\/voice\]|$)/gi;
-  return [...reply.matchAll(pattern)].map((match) => match[1].trim()).filter(Boolean);
+  return [...opened(reply).matchAll(voiceRe(closedOnly))].map((match) => match[1].trim()).filter(Boolean);
 }
 
 /**
@@ -36,10 +55,10 @@ export function voiceBlocks(reply: string, closedOnly = false): string[] {
  */
 export function voiceSoFar(reply: string, final = false): string {
   const parts: string[] = [];
-  for (const match of reply.matchAll(/\[voice\]([\s\S]*?)(\[\/voice\]|$)/gi)) {
+  for (const match of opened(reply).matchAll(voiceRe(false))) {
     let part = match[1];
     if (!match[2] && !final) {
-      const ends = [...part.matchAll(/[.!?…]+["')\]]*(?=\s)/g)];
+      const ends = [...part.matchAll(/[.!?…]+["')\]]*(?=\s|[[<])/g)];
       const last = ends.at(-1);
       part = last ? part.slice(0, last.index! + last[0].length) : "";
     }
@@ -51,10 +70,10 @@ export function voiceSoFar(reply: string, final = false): string {
 
 /** All of `voiceBlocks` joined, or the whole reply without tags when it marks none. */
 export function voicePart(reply: string): string {
-  const parts = [...reply.matchAll(/\[voice\]([\s\S]*?)(?:\[\/voice\]|$)/gi)]
+  const parts = [...opened(reply).matchAll(voiceRe(false))]
     .map((match) => match[1].trim())
     .filter(Boolean);
-  return parts.length > 0 ? parts.join(" ") : reply.replace(/\[\/?voice\]/gi, "").trim();
+  return parts.length > 0 ? parts.join(" ") : reply.replace(ANY_TAG, "").trim();
 }
 
 /** Reply text as it should be heard: no Markdown marks, no code, no links' addresses. */

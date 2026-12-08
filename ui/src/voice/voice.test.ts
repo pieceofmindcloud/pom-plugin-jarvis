@@ -175,3 +175,12 @@ test("answers of routines run together keep every spoken part", () => {
   assert.equal(joinReplies(["a", "", "b"]), "a\n\nb");
   assert.equal(joinReplies(["[voice]x[/voice] long", "y"]), "[voice]x[/voice] long\n\n[voice]y[/voice]");
 });
+
+import { voiceSoFar as soFar, voicePart as partOf } from "./speak";
+
+test("a misspelled voice tag still marks what is said", () => {
+  assert.equal(soFar("[voice]Vou criar a imagem.[/voice> resto"), "Vou criar a imagem.");
+  assert.equal(soFar("<voice>Pronto.</voice> resto"), "Pronto.");
+  assert.equal(soFar("Vou criar a imagem do shih tzu dormindo.[/voice>\n\nPrompt longo"), "Vou criar a imagem do shih tzu dormindo.");
+  assert.equal(partOf("[voice]Oi.[/voice>"), "Oi.");
+});
