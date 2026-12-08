@@ -47,8 +47,9 @@ on the network's Whisper model and never kept.
   spoken), the **Harness**
   (each command starts an agent with it as the task), another plugin's event
   (`jarvis.command`) or one of its tools.
-- **Conversation**: ask the model for short replies (one or two spoken
-  sentences), or give your own instruction in their place, and how long the
+- **Conversation**: the Chat keeps the whole answer and Jarvis says only its
+  spoken version, which the model writes between `[voice]` and `[/voice]` (one
+  or two sentences). Give your own instruction in place of the default one, and how long the
   conversation stays open after a reply (0 asks for the wake word every
   time).
 - **Voice**: a voice of the network (Kokoro or Piper, served by the Text to

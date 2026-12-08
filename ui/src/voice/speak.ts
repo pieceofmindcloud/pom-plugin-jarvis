@@ -17,6 +17,18 @@ export type SpeakOptions = {
   onLevel?: (level: number) => void;
 };
 
+/**
+ * What of a reply is meant to be said: the parts inside `[voice]...[/voice]`
+ * (the Chat shows the whole answer, the voice says its spoken version), or
+ * the whole reply when it has none. An unclosed tag runs to the end.
+ */
+export function voicePart(reply: string): string {
+  const parts = [...reply.matchAll(/\[voice\]([\s\S]*?)(?:\[\/voice\]|$)/gi)]
+    .map((match) => match[1].trim())
+    .filter(Boolean);
+  return parts.length > 0 ? parts.join(" ") : reply.replace(/\[\/?voice\]/gi, "").trim();
+}
+
 /** Reply text as it should be heard: no Markdown marks, no code, no links' addresses. */
 export function spokenText(markdown: string, codeWord = "code"): string {
   return markdown

@@ -79,15 +79,15 @@ test("a Chat command thinks, then speaks the reply, asking for a short one", asy
   await settle();
   assert.ok(phases.some(([p, text]) => p === "thinking" && text === "que horas são"));
   assert.deepEqual(spoken, ["resposta a que horas são"]);
-  assert.equal(asked[0].system, "say.brief");
+  assert.equal(asked[0].system, "say.brief say.voiceTag");
   assistant.configure({ ...config, instructions: "Fale como um pirata." });
   await assistant.handle(command);
   await settle();
-  assert.equal(asked[1].system, "Fale como um pirata.");
+  assert.equal(asked[1].system, "Fale como um pirata. say.voiceTag");
   assistant.configure({ ...config, brief: false });
   await assistant.handle(command);
   await settle();
-  assert.equal(asked[2].system, undefined);
+  assert.equal(asked[2].system, "say.voiceTag");
   assistant.dispose();
 });
 
@@ -135,6 +135,17 @@ test("its own voice coming back is not a command", () => {
   assert.equal(isEcho("e amanhã vai chover", ["Olá, são três horas da tarde."]), false);
   assert.equal(isEcho("horas", ["São três horas."]), true);
   assert.equal(isEcho("qualquer coisa", []), false);
+});
+
+test("only the [voice] part of a reply is said", async () => {
+  const { assistant, spoken } = harness({
+    ask: async () => ({ text: "Achei o pom-plugin-logs e as mudanças de 27/11.\n\n[voice] Achei o projeto de logs. [/voice]", model: "qwen", session: "s" }),
+  });
+  assistant.configure(config);
+  await assistant.handle(command);
+  await settle();
+  assert.deepEqual(spoken, ["Achei o projeto de logs."]);
+  assistant.dispose();
 });
 
 test("a Harness command says which agent started", async () => {

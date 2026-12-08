@@ -15,7 +15,10 @@ screen (`shell.overlay`). The three slots share one assistant
 (`ui/src/screens/engine.ts`). It talks as a conversation: after a reply it
 keeps listening without the wake word (`follow_up_s`), it hears a new command
 while it speaks (ending the sentence under way, then answering the new one),
-and it asks for short spoken replies (`brief`, `instructions`). It transcribes
+and it asks the model to end with the spoken version between `[voice]` and
+`[/voice]` (`say.voiceTag`, after `brief` or the operator's `instructions`):
+the Chat keeps the whole answer and Jarvis says only that part (`voicePart`,
+the whole reply when it has none). It transcribes
 through the network's Whisper model (`audio.transcribe`) and sends the command
 to the POM Chat itself (host SDK 14 `chat.send`, which resolves with the
 reply): the open conversation, with its model, its plugin tools (the model

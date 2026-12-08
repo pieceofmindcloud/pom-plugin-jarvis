@@ -22,7 +22,7 @@
 import { VoiceListener, type Command, type VoiceSettings, type VoiceState } from "./listener";
 import type { Microphone } from "./audio";
 import type { Phase } from "./channel";
-import type { Speech } from "./speak";
+import { voicePart, type Speech } from "./speak";
 import type { ChatAnswer, Transcript } from "../host/runtime";
 
 export type Target = {
@@ -344,7 +344,7 @@ export class Assistant {
           }
           // A newer command waits: this answer is already old.
           if (generation !== this.generation || this.commands.length > 0) continue;
-          this.replies.push(reply);
+          this.replies.push(voicePart(reply));
           void this.speakQueue();
         } catch (error) {
           if (generation !== this.generation) return;
@@ -364,8 +364,11 @@ export class Assistant {
 
   /** The instruction sent with a Chat turn, or none. */
   instruction(config: Config): string | undefined {
-    if (config.instructions.trim()) return config.instructions.trim();
-    return config.brief ? this.deps.t("say.brief") : undefined;
+    // The spoken part is marked, so the Chat keeps the whole answer and the
+    // voice says only its short version (`voicePart`).
+    const voice = this.deps.t("say.voiceTag");
+    if (config.instructions.trim()) return `${config.instructions.trim()} ${voice}`;
+    return config.brief ? `${this.deps.t("say.brief")} ${voice}` : voice;
   }
 
   /** What the assistant says after a plugin took the command. */
@@ -388,7 +391,7 @@ export class Assistant {
   /** Speaks `text` (a plugin's `jarvis.say`) after what is being said. */
   async say(text: string) {
     if (!text.trim()) return;
-    this.replies.push(text);
+    this.replies.push(voicePart(text));
     await this.speakQueue();
   }
 

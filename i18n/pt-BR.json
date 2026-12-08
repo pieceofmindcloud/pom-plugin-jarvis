@@ -71,12 +71,13 @@
   "settings.voiceNetwork": "Vozes da rede (Text to Speech)",
   "settings.voiceBrowser": "Vozes deste navegador",
   "toolbar.elsewhere": "O Jarvis está ouvindo em outra aba deste navegador.",
-  "say.brief": "Pedido de voz do Jarvis: a resposta será falada em voz alta. Responda no idioma da pergunta, em uma ou duas frases curtas e diretas, sem listas, tabelas, código nem Markdown. Quando o pedido exigir uma ação, faça-a com as ferramentas (abrindo o plugin que as tem, se preciso) antes de responder; nunca diga que vai fazer algo sem fazer.",
+  "say.brief": "Pedido de voz do Jarvis. Quando o pedido exigir uma ação, faça-a com as ferramentas (abrindo o plugin que as tem, se preciso) antes de responder; nunca diga que vai fazer algo sem fazer.",
   "settings.brief": "Pedir respostas curtas",
-  "settings.briefHint": "Envia uma instrução com cada pergunta para o modelo responder em uma ou duas frases faladas.",
+  "settings.briefHint": "Envia uma instrução com cada comando de voz: agir com as ferramentas antes de responder. A parte falada vem marcada entre [voice] e [/voice], em uma ou duas frases.",
   "settings.instructions": "Instrução própria",
-  "settings.instructionsHint": "Substitui a instrução de respostas curtas. Deixe vazio para usá-la.",
+  "settings.instructionsHint": "Substitui a instrução acima. De todo modo o Jarvis pede ao modelo que termine com a versão falada entre [voice] e [/voice]; ele fala só essa parte, e o Chat guarda a resposta inteira.",
   "settings.followUp": "Manter a conversa aberta por {value} s",
   "settings.followUpHint": "Depois de responder, o Jarvis continua ouvindo sem a palavra de ativação; você também pode falar enquanto ele fala: ele termina a frase e atende o novo pedido. 0 desliga.",
-  "settings.conversationTitle": "Conversa"
+  "settings.conversationTitle": "Conversa",
+  "say.voiceTag": "Termine a resposta com o que deve ser dito em voz alta entre [voice] e [/voice]: uma ou duas frases curtas e diretas no idioma da pergunta, sem listas, código nem Markdown."
 }

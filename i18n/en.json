@@ -71,12 +71,13 @@
   "settings.voiceNetwork": "Network voices (Text to Speech)",
   "settings.voiceBrowser": "This browser's voices",
   "toolbar.elsewhere": "Jarvis listens in another tab of this browser.",
-  "say.brief": "Voice request from Jarvis: the reply is spoken aloud. Answer in the language of the question, in one or two short, direct sentences, with no lists, tables, code or Markdown. When the request needs an action, do it with the tools (open the plugin that has them if needed) before answering; never say you will do something without doing it.",
+  "say.brief": "Voice request from Jarvis. When the request needs an action, do it with the tools (open the plugin that has them if needed) before answering; never say you will do something without doing it.",
   "settings.brief": "Ask for short replies",
-  "settings.briefHint": "Sends an instruction with every question so the model answers in one or two spoken sentences.",
+  "settings.briefHint": "Sends an instruction with every voice command: act through the tools before answering. The spoken part comes marked between [voice] and [/voice], one or two sentences.",
   "settings.instructions": "Own instruction",
-  "settings.instructionsHint": "Replaces the short-reply instruction. Leave empty to use it.",
+  "settings.instructionsHint": "Replaces the instruction above. Either way Jarvis asks the model to end with the spoken version between [voice] and [/voice]; it says only that part, and the Chat keeps the whole answer.",
   "settings.followUp": "Keep the conversation open for {value} s",
   "settings.followUpHint": "After a reply Jarvis keeps listening without the wake word; you can also speak while it talks: it ends the sentence and takes the new request. 0 turns it off.",
-  "settings.conversationTitle": "Conversation"
+  "settings.conversationTitle": "Conversation",
+  "say.voiceTag": "End your answer with what is to be said aloud between [voice] and [/voice]: one or two short, direct sentences in the language of the question, with no lists, code or Markdown."
 }
