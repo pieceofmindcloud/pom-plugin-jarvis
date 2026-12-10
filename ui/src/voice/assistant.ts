@@ -26,7 +26,7 @@ import { hasVoice, voicePart, voiceSoFar, type Speech } from "./speak";
 import type { ChatAnswer, Transcript } from "../host/runtime";
 import { StepNarrator } from "./steps";
 import { findRoutines, matchRoutine, stepText, type Routine } from "./routine";
-import { MicroturnSession, type TurnRequest, type TurnResponse } from "./microturn";
+import { MicroturnSession, turnErrorKind, type TurnRequest, type TurnResponse } from "./microturn";
 
 export type Target = {
   kind: "chat" | "harness" | "plugin" | "tool";
@@ -51,9 +51,8 @@ export type Config = VoiceSettings & {
   target: Target;
   /** Spoken phrases that run steps of their own (`routine.ts`). */
   routines: Routine[];
-  /** Experimental full-duplex micro-turn mode (requires host SDK 16 and Basalt). */
+  /** Experimental full-duplex micro-turn mode (requires host SDK 16 and LLM turn support). */
   microturn_enabled: boolean;
-  microturn_model: string;
   microturn_tick_s: number;
   microturn_listen_threshold: number;
   microturn_max_words: number;
@@ -81,7 +80,7 @@ export type AskOptions = {
 export type AssistantDeps = {
   transcribe: (file: Blob, model: string, language: string) => Promise<Transcript>;
   ask: (text: string, options: AskOptions) => Promise<ChatAnswer>;
-  /** Basalt's host SDK 16 `turn` route. */
+  /** The model-agnostic host SDK 16 LLM `turn` call. */
   microturnCall?: (request: TurnRequest, signal: AbortSignal) => Promise<TurnResponse>;
   /** Sends the command to a plugin and resolves with how it went. */
   deliver: (command: Command, signal: AbortSignal) => Promise<Delivered>;
@@ -372,7 +371,7 @@ export class Assistant {
     const callId = random && !/^0+$/.test(random) ? random : `${Date.now()}-${Math.random()}`;
     let session!: MicroturnSession;
     session = new MicroturnSession({
-      model: config.microturn_model.trim(),
+      sttModel: config.model,
       language: config.language || "en",
       tickSeconds: config.microturn_tick_s,
       listenThreshold: config.microturn_listen_threshold,
@@ -394,8 +393,14 @@ export class Assistant {
       onLevel: (level) => this.deps.onLevel(level),
       isEcho: (text) => isEcho(text, [...this.recentlySaid(), ...session.recentlySpoken()]),
       onError: (error) => {
-        this.fail(error.message);
-        this.replies.push(this.deps.t("say.microturnError", { error: error.message }));
+        const kind = turnErrorKind(error.message);
+        const message = kind === "noModel"
+          ? this.deps.t("say.microturnNoModel")
+          : kind === "turnUnsupported"
+            ? this.deps.t("say.microturnUnsupported")
+            : this.deps.t("say.microturnError", { error: error.message });
+        this.fail(message);
+        this.replies.push(message);
         void this.speakQueue();
       },
       onEnd: () => {

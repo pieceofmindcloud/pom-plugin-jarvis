@@ -13,8 +13,7 @@ import {
   assistantSupported,
   audioModels,
   chatModels,
-  engineAvailability,
-  engineModels,
+  llmTurnAvailability,
   networkSynthesize,
   networkVoices,
   rpc,
@@ -211,7 +210,6 @@ export function Main() {
   const [config, setConfig] = useState<Config | null>(null);
   const [models, setModels] = useState<string[]>([]);
   const [llms, setLlms] = useState<string[]>([]);
-  const [microturnModels, setMicroturnModels] = useState<string[]>([]);
   const [microturnReason, setMicroturnReason] = useState<string | null>(null);
   const [plugins, setPlugins] = useState<PluginTarget[]>([]);
   const [harness, setHarness] = useState(false);
@@ -244,11 +242,8 @@ export function Main() {
     );
     audioModels().then(setModels, (e) => setError(e instanceof Error ? e.message : String(e)));
     chatModels().then(setLlms, () => {});
-    const engine = engineAvailability();
-    setMicroturnReason(engine.available ? null : engine.reason ?? "engineUnavailable");
-    if (engine.available) {
-      engineModels("basalt").then(setMicroturnModels, () => setMicroturnReason("engineUnavailable"));
-    }
+    const turn = llmTurnAvailability();
+    setMicroturnReason(turn.available ? null : turn.reason ?? "llmUnavailable");
     networkVoices().then(setNetwork, () => {});
     channel.current = openChannel((message) => {
       if (message.type === "phase") setPhase(message.phase);
@@ -611,19 +606,6 @@ export function Main() {
               <span>{t("microturn.enabled")}</span>
             </label>
             <div className="pb-grid">
-              <label className="pb-field">
-                <span>{t("microturn.model")}</span>
-                <input
-                  className="pb-input"
-                  list="pb-microturn-models"
-                  value={config.microturn_model}
-                  placeholder="Qwen4-35B-A3B"
-                  onChange={(e) => change({ microturn_model: e.target.value.trim() })}
-                  disabled={microturnReason !== null}
-                />
-                <datalist id="pb-microturn-models">{microturnModels.map((model) => <option key={model} value={model} />)}</datalist>
-                <small>{t("microturn.modelHint")}</small>
-              </label>
               <label className="pb-field">
                 <span>{t("microturn.tick", { value: config.microturn_tick_s.toFixed(1) })}</span>
                 <input type="range" min={0.2} max={3} step={0.1} value={config.microturn_tick_s} onChange={(e) => change({ microturn_tick_s: Number(e.target.value) })} />

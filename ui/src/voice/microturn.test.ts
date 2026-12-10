@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MicroturnSession, isGoodbye, limitReplyWords, microturnSystemPrompt, NO_VOICE, type MicroturnOptions, type TurnRequest } from "./microturn";
+import { MicroturnSession, isGoodbye, limitReplyWords, microturnSystemPrompt, NO_VOICE, turnErrorKind, type MicroturnOptions, type TurnRequest } from "./microturn";
 import { StreamAgreement } from "./stream";
 import type { Transcript } from "../host/runtime";
 
@@ -17,7 +17,7 @@ function sessionHarness(
   const ends: string[] = [];
   const calls: Array<(value: { text: string; listen?: boolean }) => void> = [];
   const session = new MicroturnSession({
-    model: "qwen-test",
+    sttModel: "whisper-small",
     language: "en",
     tickSeconds: 0.6,
     listenThreshold: 0.3,
@@ -67,14 +67,14 @@ test("the prompt is localized, replies are capped, and farewells are recognized"
   assert.equal(isGoodbye("good morning"), false);
 });
 
-test("each micro-turn request uses append-only history and the Basalt turn contract", async () => {
+test("each micro-turn request uses append-only history and the model-agnostic turn contract", async () => {
   const { session, requests, calls, transcripts } = sessionHarness();
   session.start();
   session.frame(new Float32Array(4096).fill(0.1), true);
   const tick = session.tick();
   await settle();
   assert.equal(requests.length, 1);
-  assert.equal(requests[0].model, "qwen-test");
+  assert.equal("model" in requests[0], false);
   assert.equal(requests[0].max_tokens, 16);
   assert.equal(requests[0].temperature, 0);
   assert.equal(requests[0].session_id, "jarvis-test");
@@ -88,6 +88,13 @@ test("each micro-turn request uses append-only history and the Basalt turn contr
   assert.equal(session.history.at(-1)?.content, "<listen>");
   assert.ok(transcripts.includes("hello there"));
   session.stop();
+});
+
+test("node errors distinguish a missing serving model and unsupported turn routes", () => {
+  assert.equal(turnErrorKind("No model is currently served"), "noModel");
+  assert.equal(turnErrorKind("The active model's engine does not support turn requests"), "turnUnsupported");
+  assert.equal(turnErrorKind("No route found for turn"), "turnUnsupported");
+  assert.equal(turnErrorKind("request timed out"), null);
 });
 
 test("ticks during a pending turn are accumulated into the next append-only user message", async () => {

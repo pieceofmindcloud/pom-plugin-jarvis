@@ -132,6 +132,10 @@ type ScopedApi = {
     call: (engineCode: string, path: string, body: unknown, options?: { signal?: AbortSignal }) => Promise<unknown>;
     models: (engineCode: string) => Promise<string[]>;
   };
+  /** Host version 16: sends a short turn to the model currently served by POM. */
+  llm?: {
+    turn: (body: unknown, options?: { signal?: AbortSignal }) => Promise<unknown>;
+  };
 };
 
 export type Transcript = { text: string; language: string; duration: number };
@@ -183,7 +187,7 @@ function maybeHost(): PomHost | undefined {
   return (globalThis as typeof globalThis & { __POM_HOST__?: PomHost }).__POM_HOST__;
 }
 
-/** The host SDK version: 2 events, 4 RPC, 6 `ready()`, 7 the loader, 16 engine calls. */
+/** The host SDK version: 2 events, 4 RPC, 6 `ready()`, 7 the loader, 16 engine calls and LLM turns. */
 export function hostVersion(): number {
   return maybeHost()?.version ?? 1;
 }
@@ -210,6 +214,20 @@ export function engineCall<T>(engineCode: string, path: string, body: unknown, s
   const availability = engineAvailability();
   if (!availability.available) return Promise.reject(new Error(availability.reason));
   return scoped()!.engine!.call(engineCode, path, body, signal ? { signal } : undefined) as Promise<T>;
+}
+
+/** Whether SDK 16's model-agnostic short-turn call is present. */
+export function llmTurnAvailability(): { available: boolean; reason?: string } {
+  if (hostVersion() < 16) return { available: false, reason: "needsHost16" };
+  if (typeof scoped()?.llm?.turn !== "function") return { available: false, reason: "llmUnavailable" };
+  return { available: true };
+}
+
+/** Sends a turn to whichever model and engine POM is serving now (host version 16). */
+export function llmTurn<T>(body: unknown, signal?: AbortSignal): Promise<T> {
+  const availability = llmTurnAvailability();
+  if (!availability.available) return Promise.reject(new Error(availability.reason));
+  return scoped()!.llm!.turn(body, signal ? { signal } : undefined) as Promise<T>;
 }
 
 /** The POM's own components, so the screen looks like the rest of the panel. */

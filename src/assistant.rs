@@ -162,7 +162,6 @@ pub fn sanitize(value: &Value) -> Value {
         "follow_up_s": value["follow_up_s"].as_u64().unwrap_or(8).min(60),
         // Experimental full-duplex loop. It remains opt-in and is driven by the browser.
         "microturn_enabled": value["microturn_enabled"].as_bool().unwrap_or(false),
-        "microturn_model": text(&value["microturn_model"], 128),
         "microturn_tick_s": value["microturn_tick_s"].as_f64().unwrap_or(0.6).clamp(0.2, 3.0),
         "microturn_listen_threshold": value["microturn_listen_threshold"].as_f64().unwrap_or(0.30).clamp(0.0, 1.0),
         "microturn_max_words": value["microturn_max_words"].as_u64().unwrap_or(3).clamp(1, 12),
@@ -606,7 +605,7 @@ mod tests {
             "microturn_max_words": 99
         }));
         assert_eq!(microturn["microturn_enabled"], true);
-        assert_eq!(microturn["microturn_model"], "qwen-test");
+        assert!(microturn.get("microturn_model").is_none());
         assert_eq!(microturn["microturn_tick_s"], 0.2);
         assert_eq!(microturn["microturn_listen_threshold"], 1.0);
         assert_eq!(microturn["microturn_max_words"], 12);
@@ -623,13 +622,14 @@ mod tests {
         let dir = temp_dir("round-trip");
         save(
             &dir,
-            &json!({"wake_words": ["Jarvis"], "target": {"kind": "harness", "agent": "claude"}}),
+            &json!({"wake_words": ["Jarvis"], "microturn_model": "old-basalt-model", "target": {"kind": "harness", "agent": "claude"}}),
         )
         .unwrap();
         let loaded = load(&dir);
         assert_eq!(loaded["wake_words"], json!(["Jarvis"]));
         assert_eq!(loaded["target"]["kind"], "harness");
         assert_eq!(loaded["target"]["agent"], "claude");
+        assert!(loaded.get("microturn_model").is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

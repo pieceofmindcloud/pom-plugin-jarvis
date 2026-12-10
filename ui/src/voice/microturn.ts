@@ -1,7 +1,7 @@
 /**
  * Experimental, append-only micro-turn conversation. The microphone owner
  * supplies frames; this module samples a rolling window and serializes both
- * transcription and Basalt turn requests so a slow tick is never queued.
+ * transcription and model-agnostic LLM turn requests so a slow tick is never queued.
  */
 import { concat, encodeWav, SAMPLE_RATE } from "./audio";
 import { isHallucination } from "./listener";
@@ -17,7 +17,6 @@ const SPEECH_BATCH_MS = 180;
 
 export type MicroturnMessage = { role: "system" | "user" | "assistant"; content: string };
 export type TurnRequest = {
-  model: string;
   messages: MicroturnMessage[];
   max_tokens: 16;
   temperature: 0;
@@ -25,11 +24,22 @@ export type TurnRequest = {
   listen_threshold: number;
   listen_prefix: "<";
 };
-export type TurnResponse = { text?: string; listen?: boolean; error?: string };
+export type TurnResponse = {
+  text?: string;
+  listen?: boolean;
+  p_listen?: number;
+  attempts?: number;
+  top?: Array<{ token: string; logprob: number }>;
+  prompt_tokens?: number;
+  cached_tokens?: number;
+  completion_tokens?: number;
+  timings?: { total_ms?: number; prompt_ms?: number; decode_ms?: number };
+  error?: string;
+};
 export type MicroturnStatus = "listening" | "thinking" | "speaking";
 
 export type MicroturnOptions = {
-  model: string;
+  sttModel: string;
   language: string;
   tickSeconds: number;
   listenThreshold: number;
@@ -86,6 +96,19 @@ export function limitReplyWords(text: string, maxWords: number): string {
 
 function requestText(response: TurnResponse): string {
   return typeof response.text === "string" ? response.text.trim() : "";
+}
+
+/** Classify node errors so the live call can explain the two common setup failures. */
+export function turnErrorKind(message: string): "noModel" | "turnUnsupported" | null {
+  const text = message.toLowerCase();
+  const refersToModel = /\bmodels?\b|\bllm\b/.test(text);
+  const modelMissing = /\b(no|none|missing|unavailable|not found|not configured|not served|not serving)\b/.test(text);
+  if (refersToModel && modelMissing) return "noModel";
+
+  const refersToTurnRoute = /\bturn\b|\broute\b/.test(text);
+  const routeUnsupported = /\b(unsupported|not supported|does not support|doesn't support|not found|not available|unavailable|unknown|no route)\b/.test(text);
+  if (refersToTurnRoute && routeUnsupported) return "turnUnsupported";
+  return null;
 }
 
 function isListen(response: TurnResponse, text: string): boolean {
@@ -195,7 +218,7 @@ export class MicroturnSession {
     try {
       const transcript = await this.deps.transcribe(
         encodeWav(concat(this.ring)),
-        this.options.model,
+        this.options.sttModel,
         this.options.language,
       );
       if (!this.active) return;
@@ -240,7 +263,6 @@ export class MicroturnSession {
     this.setStatus("thinking");
     try {
       const answer = await this.deps.call({
-        model: this.options.model,
         messages: this.messages.map((message) => ({ ...message })),
         max_tokens: 16,
         temperature: 0,

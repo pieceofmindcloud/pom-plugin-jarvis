@@ -43,14 +43,17 @@ command to another plugin through the node's `host_api`.
 
 An opt-in experimental full-duplex mode is available on POM host SDK 16+: the
 wake word still starts the call, then the browser sends rolling-window audio
-transcripts to Basalt at a configurable fixed interval (0.6 s by default).
-Local agreement commits only words stable across adjacent windows; each tick
-is appended to a separate Basalt `turn` history, never the POM Chat. Basalt
-may reply with up to three new words or `<listen>`; a listen response cuts off
-queued speech. The call ends on Esc, a spoken farewell, or 20 seconds with no
-voice on either side. The feature is off by default and has its own model,
-interval, listen-probability threshold and word-budget settings. It requires a
-served Basalt engine and host SDK 16; older hosts show why it is unavailable.
+transcripts to POM's model-agnostic LLM turn API at a configurable fixed
+interval (0.6 s by default). It uses whichever model POM is serving at that
+moment, regardless of engine. Local agreement commits only words stable across
+adjacent windows; each tick is appended to a separate turn history, never the
+POM Chat. The serving engine must support LLM turns. The model may reply with
+up to three new words or `<listen>`; a listen response cuts off queued speech.
+The call ends on Esc, a spoken farewell, or 20 seconds with no voice on either
+side. The feature is off by default and has interval, listen-probability
+threshold and word-budget settings, but no engine or model picker. Missing
+models and engines without turn support end the call with a spoken and visible
+error; older hosts show why the feature is unavailable.
 
 ## Layout
 

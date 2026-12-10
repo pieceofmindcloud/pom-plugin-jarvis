@@ -20,7 +20,6 @@ const config: Config = {
   instructions: "",
   follow_up_s: 8,
   microturn_enabled: false,
-  microturn_model: "",
   microturn_tick_s: 0.6,
   microturn_listen_threshold: 0.3,
   microturn_max_words: 3,
@@ -91,7 +90,6 @@ test("the wake word starts micro-turns without sending any tick to the POM Chat"
   assistant.configure({
     ...config,
     microturn_enabled: true,
-    microturn_model: "qwen-test",
     microturn_tick_s: 0.2,
   });
   assistant.setActive(true);
@@ -102,6 +100,26 @@ test("the wake word starts micro-turns without sending any tick to the POM Chat"
   assert.equal(turns.length, 1);
   assert.match(turns[0].messages[1].content, /hello there/);
   assert.equal(turns[0].listen_threshold, 0.3);
+  assistant.cancel();
+  assistant.dispose();
+});
+
+test("micro-turn model errors end the call with a visible and spoken explanation", async () => {
+  let transcriptions = 0;
+  const { assistant, phases, spoken, mic } = harness({
+    transcribe: async () => {
+      transcriptions += 1;
+      return { text: transcriptions === 1 ? "Jarvis, hello there" : "hello there friend", language: "en", duration: 1 };
+    },
+    microturnCall: async () => { throw new Error("No model is currently served"); },
+  });
+  assistant.configure({ ...config, microturn_enabled: true, microturn_tick_s: 0.2 });
+  assistant.setActive(true);
+  await settle();
+  for (let i = 0; i < 5; i += 1) mic()?.(new Float32Array(4096).fill(0.5));
+  await new Promise((resolve) => setTimeout(resolve, 450));
+  assert.ok(phases.some(([phase, detail]) => phase === "error" && detail === "say.microturnNoModel"));
+  assert.ok(spoken.includes("say.microturnNoModel"));
   assistant.cancel();
   assistant.dispose();
 });
