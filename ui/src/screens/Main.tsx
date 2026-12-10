@@ -19,11 +19,13 @@ import {
   rpc,
   transcribe,
   usePluginI18n,
+  usePomContext,
   type NetworkVoice,
 } from "../host/runtime";
 import { useScreenReady } from "../host/ready";
 import { Orb } from "./Orb";
 import { encodeWav } from "../voice/audio";
+import { primaryLanguage, speechMessage, voiceLocale } from "../voice/language";
 import type { Config, Target } from "../voice/assistant";
 import { openChannel, type Phase } from "../voice/channel";
 import { recordTake } from "../voice/listener";
@@ -208,6 +210,7 @@ function TargetPicker({
 
 export function Main() {
   const { t, locale } = usePluginI18n();
+  const { locale: pomLocale } = usePomContext();
   const [config, setConfig] = useState<Config | null>(null);
   const [models, setModels] = useState<string[]>([]);
   const [llms, setLlms] = useState<string[]>([]);
@@ -307,7 +310,7 @@ export function Main() {
       for (let take = 0; take < TAKES; take += 1) {
         setNote(t("settings.sayTake", { n: take + 1, of: TAKES, word: config.wake_words[0] }));
         const samples = await recordTake(config.sensitivity);
-        const reply = await transcribe(encodeWav(samples), config.model, config.language);
+        const reply = await transcribe(encodeWav(samples), config.model, primaryLanguage(voiceLocale(config.language, locale || pomLocale)));
         heard.push(reply.text.trim());
         setTakes([...heard]);
       }
@@ -325,10 +328,11 @@ export function Main() {
 
   const testVoice = () => {
     if (!config) return;
-    say(t("settings.voiceSample", { word: config.wake_words[0] ?? "Jarvis" }), {
+    const language = voiceLocale(config.language, locale || pomLocale);
+    say(speechMessage(language, "settings.voiceSample", { word: config.wake_words[0] ?? "Jarvis" }), {
       voice: config.voice,
       rate: config.rate,
-      lang: config.language || locale || "en",
+      lang: language,
       synthesize: networkSynthesize(),
     });
   };
@@ -346,7 +350,7 @@ export function Main() {
 
   const routines = config.routines ?? [];
   const word = config.wake_words[0] ?? "Jarvis";
-  const lang = (config.language || locale || "").toLowerCase().split("-")[0];
+  const lang = primaryLanguage(voiceLocale(config.language, locale || pomLocale));
   const shownVoices = voices.filter((v) => !lang || v.lang.toLowerCase().startsWith(lang));
   const shownNetwork = network.filter((v) => !lang || v.lang.toLowerCase().startsWith(lang) || v.id === config.voice);
   const counterLabel = (c: Counter) => t(`home.what.${c.what}`, { code: c.code });
@@ -575,7 +579,8 @@ export function Main() {
               </label>
               <label className="pb-field">
                 <span>{t("settings.language")}</span>
-                <input className="pb-input" value={config.language} placeholder="pt" onChange={(e) => change({ language: e.target.value.trim() })} />
+                <input className="pb-input" value={config.language} placeholder={locale || pomLocale} onChange={(e) => change({ language: e.target.value.trim() })} />
+                <small>{t("settings.languageHint")}</small>
               </label>
               <label className="pb-field">
                 <span>{t("settings.sensitivity", { value: Math.round(config.sensitivity * 100) })}</span>

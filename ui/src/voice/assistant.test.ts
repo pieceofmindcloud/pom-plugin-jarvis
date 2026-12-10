@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import en from "../../../i18n/en.json";
 import pt from "../../../i18n/pt-BR.json";
 import { Assistant, WAIT_CUE_MS, isEcho, isRepeat, words, type AskOptions, type AssistantDeps, type Config } from "./assistant";
 import type { Phase } from "./channel";
@@ -43,9 +44,8 @@ function harness(overrides: Partial<AssistantDeps> = {}) {
     },
     onPhase: (phase, _detail, text) => phases.push([phase, text]),
     onLevel: () => {},
-    t: (key, values) => key.startsWith("say.cue.")
-      ? pt[key as keyof typeof pt] ?? key
-      : values ? `${key} ${JSON.stringify(values)}` : key,
+    t: (key) => en[key as keyof typeof en] ?? key,
+    panelLocale: () => "en",
     openMic: async () => ({ onFrame: (handler) => (frames = handler), stop: () => (frames = null) }),
     toolSteps: true,
     ...overrides,
@@ -134,6 +134,46 @@ test("saying only the wake word again during a follow-up also gets a greeting", 
     await settle();
     assert.equal(spoken.length, 2);
     assert.ok(Object.entries(pt).some(([key, text]) => key.startsWith("say.cue.wake.") && text === spoken[1]));
+  } finally {
+    assistant.dispose();
+  }
+});
+
+test("without a Jarvis language, speech, recognition and Chat follow the current panel locale", async () => {
+  let panelLocale = "pt-BR";
+  const transcribed: string[] = [];
+  const prompts: string[] = [];
+  const { assistant, mic, spoken } = harness({
+    panelLocale: () => panelLocale,
+    transcribe: async (_blob, _model, language) => {
+      transcribed.push(language);
+      return { text: "Jarvis", language, duration: 1 };
+    },
+    ask: async (_text, options) => {
+      prompts.push(options.system ?? "");
+      return { text: "", model: "", session: "" };
+    },
+  });
+  assistant.configure({ ...config, language: "", follow_up_s: 0 });
+  assistant.setActive(true);
+  try {
+    await settle();
+    for (let i = 0; i < 5; i += 1) mic()?.(new Float32Array(4096).fill(0.5));
+    await settle();
+    assert.ok(Object.entries(pt).some(([key, phrase]) => key.startsWith("say.cue.wake.") && phrase === spoken[0]));
+    assert.equal(transcribed[0], "pt");
+    assert.equal(assistant.speechLocale, "pt-BR");
+    await assistant.handle(command);
+    assert.match(prompts[0], /Responda em pt-BR/);
+    panelLocale = "en";
+    assistant.cancel();
+    for (let i = 0; i < 5; i += 1) mic()?.(new Float32Array(4096).fill(0.5));
+    await settle();
+    assert.ok(Object.entries(en).some(([key, phrase]) => key.startsWith("say.cue.wake.") && phrase === spoken[1]));
+    assert.equal(transcribed.at(-1), "en");
+    assert.equal(assistant.speechLocale, "en");
+    await assistant.handle(command);
+    assert.match(prompts[1], /Reply in en[, ]/);
   } finally {
     assistant.dispose();
   }
@@ -239,6 +279,7 @@ test("the wake word starts micro-turns without sending any tick to the POM Chat"
   await new Promise((resolve) => setTimeout(resolve, 260));
   assert.equal(asked.length, 0);
   assert.equal(turns.length, 1);
+  assert.match(turns[0].messages[0].content, /Responda em pt-BR/);
   assert.match(turns[0].messages[1].content, /hello there/);
   assert.equal(turns[0].listen_threshold, 0.3);
   assistant.cancel();
@@ -259,8 +300,8 @@ test("micro-turn model errors end the call with a visible and spoken explanation
   await settle();
   for (let i = 0; i < 5; i += 1) mic()?.(new Float32Array(4096).fill(0.5));
   await new Promise((resolve) => setTimeout(resolve, 450));
-  assert.ok(phases.some(([phase, detail]) => phase === "error" && detail === "say.microturnNoModel"));
-  assert.ok(spoken.includes("say.microturnNoModel"));
+  assert.ok(phases.some(([phase, detail]) => phase === "error" && detail === pt["say.microturnNoModel"]));
+  assert.ok(spoken.includes(pt["say.microturnNoModel"]));
   assistant.cancel();
   assistant.dispose();
 });
@@ -280,22 +321,21 @@ test("a Chat command thinks, then speaks the reply, asking for a short one", asy
   await settle();
   assert.ok(phases.some(([p, text]) => p === "thinking" && text === "que horas são"));
   assert.deepEqual(spoken, ["resposta a que horas são"]);
-  assert.equal(asked[0].system, "say.brief say.voiceTag");
+  const language = pt["say.language"].replace("{language}", "pt-BR");
+  assert.equal(asked[0].system, `${pt["say.brief"]} ${pt["say.voiceTag"]} ${language}`);
   // an older POM tells no tool call: the model announces them itself
   const older = harness({ toolSteps: false });
-  assert.equal(older.assistant.instruction(config), "say.brief say.voiceTagSteps");
+  assert.equal(older.assistant.instruction(config), `${pt["say.brief"]} ${pt["say.voiceTagSteps"]} ${language}`);
   assistant.configure({ ...config, instructions: "Fale como um pirata." });
   await assistant.handle(command);
   await settle();
-  assert.equal(
-    asked[1].system,
-    'Fale como um pirata. say.voiceTag say.recent {"list":"(0 s) resposta a que horas são"}',
-  );
+  const recent = pt["say.recent"].replace("{list}", "(0 s) resposta a que horas são");
+  assert.equal(asked[1].system, `Fale como um pirata. ${pt["say.voiceTag"]} ${recent} ${language}`);
   assistant.configure({ ...config, brief: false });
   await assistant.handle(command);
   await settle();
   // the same reply said twice is in its history once (the second was skipped)
-  assert.equal(asked[2].system, 'say.voiceTag say.recent {"list":"(0 s) resposta a que horas são"}');
+  assert.equal(asked[2].system, `${pt["say.voiceTag"]} ${recent} ${language}`);
   assistant.dispose();
 });
 
@@ -397,7 +437,7 @@ test("a Harness command says which agent started", async () => {
   });
   assistant.configure({ ...config, target: { ...config.target, kind: "harness" } });
   await assistant.handle(command);
-  assert.deepEqual(spoken, ['say.agentStarted {"agent":"pi-3"}']);
+  assert.deepEqual(spoken, [pt["say.agentStarted"].replace("{agent}", "pi-3")]);
   assistant.dispose();
 });
 
@@ -564,7 +604,7 @@ test("it does not say again what it said a moment ago, and tells the model what 
     await settle();
   }
   assert.deepEqual(spoken, ["Vou dar mais um tempo para o agente.", "O pi-1 terminou."]);
-  assert.match(asked[1].system ?? "", /say\.recent .*Vou dar mais um tempo para o agente\./);
+  assert.match(asked[1].system ?? "", /Você já disse .*Vou dar mais um tempo para o agente\./);
   assert.equal(isRepeat("Pronto.", ["Pronto."]), false);
   assert.equal(isRepeat("Abrindo o Harness agora.", ["Vou dar mais um tempo para o agente."]), false);
   assistant.dispose();

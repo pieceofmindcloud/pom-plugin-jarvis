@@ -47,6 +47,13 @@ on the network's Whisper model and never kept.
 - **Wake words** and **Your voice**: say the word three times and Jarvis
   remembers how Whisper spells it for your voice, which helps with names
   Whisper writes differently.
+- **Jarvis language**: leave blank to follow the panel or enter a language code
+  such as `pt-BR` or `en`. Jarvis uses it for transcription, asks the model to
+  reply in that language, and uses it for the browser voice when no voice is
+  selected. Built-in phrases and the voice preview come in Brazilian
+  Portuguese and English; for other languages the built-in text uses English.
+  Changing this setting does not change the panel language or translate text
+  supplied by another plugin.
 - **Where a command goes**: the **Chat** (the command goes to the open
   conversation of the Chat, which can use its plugins: ask it to start an
   agent in the Harness, and it says when the agent finishes; the answer is

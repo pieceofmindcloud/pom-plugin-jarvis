@@ -31,6 +31,7 @@ import { Assistant, type Config, type Delivered } from "../voice/assistant";
 import { openChannel, type Phase } from "../voice/channel";
 import { prepareAudio, say, spokenText } from "../voice/speak";
 import type { Command } from "../voice/listener";
+import { speechMessage } from "../voice/language";
 
 const PAUSED_KEY = "pom-jarvis.paused";
 /** How often a delivery's outcome is asked, and for how long at most. */
@@ -90,7 +91,7 @@ const LEVEL_EVERY_MS = 50;
 let users = 0;
 let stopAll: (() => void) | null = null;
 let translate: Translate = (key) => key;
-let language = "en";
+let panelLocale = "en";
 
 function update(change: Partial<EngineState>) {
   state = { ...state, ...change };
@@ -98,7 +99,7 @@ function update(change: Partial<EngineState>) {
   assistant.setActive(state.leading && !state.paused && !state.enrolling && state.modelReady);
 }
 
-const assistant = new Assistant({
+const assistant: Assistant = new Assistant({
   transcribe,
   // The POM Chat itself (host 14): the open conversation, with its plugin
   // tools (`@harness` starts an agent) and events. An older POM answers
@@ -114,10 +115,10 @@ const assistant = new Assistant({
   // POM 15 tells each tool call: the assistant says a few, the model announces none
   toolSteps: hostVersion() >= 15,
   speak: (words, onLevel) =>
-    say(spokenText(words, translate("say.code")), {
+    say(spokenText(words, speechMessage(assistant.speechLocale, "say.code")), {
       voice: state.config?.voice ?? "",
       rate: state.config?.rate ?? 1,
-      lang: (state.config?.language || language).replace("_", "-"),
+      lang: assistant.speechLocale,
       onLevel,
       synthesize: networkSynthesize(),
     }),
@@ -136,6 +137,7 @@ const assistant = new Assistant({
     }
   },
   t: (key, values) => translate(key, values),
+  panelLocale: () => panelLocale,
 });
 
 let channel: ReturnType<typeof openChannel> | null = null;
@@ -212,7 +214,7 @@ function start() {
 /** Keeps the assistant running while the calling component is mounted. */
 export function useEngine(t: Translate, locale: string): EngineState {
   translate = t;
-  language = locale || language;
+  panelLocale = locale || panelLocale;
   useEffect(() => {
     users += 1;
     if (users === 1) start();

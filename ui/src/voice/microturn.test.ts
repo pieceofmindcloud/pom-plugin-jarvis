@@ -61,6 +61,8 @@ test("stream seed retains post-wake words without committing a single hypothesis
 test("the prompt is localized, replies are capped, and farewells are recognized", () => {
   assert.match(microturnSystemPrompt("pt-BR", 0.6, 3), /A cada 0.6 segundos/);
   assert.match(microturnSystemPrompt("en", 0.6, 3), /up to 3 new words/);
+  assert.match(microturnSystemPrompt("pt-BR", 0.6, 3), /Responda em pt-BR/);
+  assert.match(microturnSystemPrompt("en", 0.6, 3), /Reply in en[, ]/);
   assert.equal(limitReplyWords("Absolutely, put it away now.", 3), "Absolutely, put it");
   assert.equal(isGoodbye("Até mais, Jarvis!"), true);
   assert.equal(isGoodbye("Goodbye"), true);

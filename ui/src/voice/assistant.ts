@@ -25,6 +25,7 @@ import type { Phase } from "./channel";
 import { hasVoice, voicePart, voiceSoFar, type Speech } from "./speak";
 import type { ChatAnswer, Transcript } from "../host/runtime";
 import { StepNarrator } from "./steps";
+import { primaryLanguage, speechMessage, voiceLocale } from "./language";
 import { findRoutines, matchRoutine, stepText, type Routine } from "./routine";
 import { MicroturnSession, turnErrorKind, type TurnRequest, type TurnResponse } from "./microturn";
 
@@ -89,6 +90,7 @@ export type AssistantDeps = {
   onPhase: (phase: Phase, detail: string, text: string) => void;
   onLevel: (level: number) => void;
   t: (key: string, values?: Record<string, unknown>) => string;
+  panelLocale?: () => string;
   openMic?: () => Promise<Microphone>;
   /**
    * The Chat tells each tool call as it starts (host 15): the assistant says
@@ -214,6 +216,13 @@ export class Assistant {
 
   constructor(private deps: AssistantDeps) {}
 
+  get speechLocale(): string {
+    return voiceLocale(this.config?.language, this.deps.panelLocale?.());
+  }
+
+  private speechText = (key: string, values?: Record<string, unknown>) =>
+    speechMessage(this.speechLocale, key, values);
+
   get current(): Phase {
     return this.phase;
   }
@@ -255,7 +264,8 @@ export class Assistant {
     if (this.listener) return;
     const listener = new VoiceListener(
       this.config!,
-      this.deps.transcribe,
+      (file, model, language) =>
+        this.deps.transcribe(file, model, primaryLanguage(voiceLocale(language, this.deps.panelLocale?.()))),
       {
         onState: (state, detail) => this.onListener(state, detail),
         onCommand: (command) => this.onCommand(command),
@@ -333,7 +343,7 @@ export class Assistant {
 
   private fail(message: string) {
     if (this.errorTimer) clearTimeout(this.errorTimer);
-    this.error = message || this.deps.t("say.failed");
+    this.error = message || this.speechText("say.failed");
     this.refresh();
     this.errorTimer = setTimeout(() => {
       this.error = "";
@@ -386,7 +396,7 @@ export class Assistant {
     let session!: MicroturnSession;
     session = new MicroturnSession({
       sttModel: config.model,
-      language: config.language || "en",
+      language: this.speechLocale,
       tickSeconds: config.microturn_tick_s,
       listenThreshold: config.microturn_listen_threshold,
       maxWords: config.microturn_max_words,
@@ -409,10 +419,10 @@ export class Assistant {
       onError: (error) => {
         const kind = turnErrorKind(error.message);
         const message = kind === "noModel"
-          ? this.deps.t("say.microturnNoModel")
+          ? this.speechText("say.microturnNoModel")
           : kind === "turnUnsupported"
-            ? this.deps.t("say.microturnUnsupported")
-            : this.deps.t("say.microturnError", { error: error.message });
+            ? this.speechText("say.microturnUnsupported")
+            : this.speechText("say.microturnError", { error: error.message });
         this.fail(message);
         this.replies.push(message);
         void this.speakQueue();
@@ -519,7 +529,7 @@ export class Assistant {
             const replies = await Promise.all(named.map((r) => this.runRoutine(r, "", command, abort.signal, said)));
             reply = joinReplies(replies);
           } else if (config.target.kind === "chat") {
-            const steps = new StepNarrator(this.deps.t);
+            const steps = new StepNarrator(this.speechText);
             const answer = await this.deps.ask(command.text, {
               model: config.target.chat_model || undefined,
               system: this.instruction(config),
@@ -541,7 +551,7 @@ export class Assistant {
             reply = answer.text;
           } else {
             const outcome = await this.deps.deliver(command, abort.signal);
-            if (outcome.state === "error") throw new Error(outcome.error || this.deps.t("say.failed"));
+            if (outcome.state === "error") throw new Error(outcome.error || this.speechText("say.failed"));
             reply = this.outcomeLine(config.target, outcome);
           }
           // A newer command waits: this answer is already old.
@@ -604,26 +614,28 @@ export class Assistant {
       const outcome = await this.deps.deliver({ ...command, text, target: step.target }, signal);
       if (outcome.state === "error") failed.push(outcome.error || step.target.code || step.target.kind);
     }
-    if (failed.length > 0) throw new Error(this.deps.t("say.routineFailed", { name: routine.name, error: failed[0] }));
+    if (failed.length > 0) throw new Error(this.speechText("say.routineFailed", { name: routine.name, error: failed[0] }));
     if (routine.reply.trim()) return routine.reply.trim();
     if (lastChat) return lastChat;
-    return this.deps.t("say.routineDone", { name: routine.name || routine.phrases[0] });
+    return this.speechText("say.routineDone", { name: routine.name || routine.phrases[0] });
   }
 
-  /** The instruction sent with a Chat turn, or none. */
-  instruction(config: Config): string | undefined {
+  /** The instruction sent with a Chat turn. */
+  instruction(config: Config): string {
     // The spoken part is marked, so the Chat keeps the whole answer and the
     // voice says only its short version (`voicePart`).
-    let voice = this.deps.t(this.deps.toolSteps ? "say.voiceTag" : "say.voiceTagSteps");
+    const locale = voiceLocale(config.language, this.deps.panelLocale?.());
+    const t = (key: string, values?: Record<string, unknown>) => speechMessage(locale, key, values);
+    let voice = t(this.deps.toolSteps ? "say.voiceTag" : "say.voiceTagSteps");
     // What it said lately, with how long ago, so the model does not say it again.
     const now = Date.now();
     const recent = this.history().slice(-RECENT_IN_INSTRUCTION);
     if (recent.length > 0) {
       const list = recent.map((s) => `(${Math.round((now - s.at) / 1000)} s) ${s.text}`).join(" | ");
-      voice = `${voice} ${this.deps.t("say.recent", { list })}`;
+      voice = `${voice} ${t("say.recent", { list })}`;
     }
-    if (config.instructions.trim()) return `${config.instructions.trim()} ${voice}`;
-    return config.brief ? `${this.deps.t("say.brief")} ${voice}` : voice;
+    const lead = config.instructions.trim() || (config.brief ? t("say.brief") : "");
+    return [lead, voice, t("say.language", { language: locale })].filter(Boolean).join(" ");
   }
 
   /** What the assistant says after a plugin took the command. */
@@ -635,10 +647,10 @@ export class Assistant {
       } catch {
         agent = "";
       }
-      return agent ? this.deps.t("say.agentStarted", { agent }) : this.deps.t("say.sent");
+      return agent ? this.speechText("say.agentStarted", { agent }) : this.speechText("say.sent");
     }
-    if (outcome.state === "sending") return this.deps.t("say.sending");
-    return this.deps.t("say.sent");
+    if (outcome.state === "sending") return this.speechText("say.sending");
+    return this.speechText("say.sent");
   }
 
   // ── Speaking ──────────────────────────────────────────────────────────────
@@ -656,7 +668,7 @@ export class Assistant {
     const eligible = choice.remaining.filter((i) => i !== choice.last);
     const next = eligible[Math.floor(Math.random() * eligible.length)];
     const key = `say.cue.${kind}.${next}`;
-    const text = this.deps.t(key);
+    const text = this.speechText(key);
     if (!text || text === key) return;
     choice.last = next;
     choice.remaining = choice.remaining.filter((i) => i !== next);

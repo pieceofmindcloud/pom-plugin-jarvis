@@ -5,6 +5,7 @@
  */
 import { concat, encodeWav, SAMPLE_RATE } from "./audio";
 import { isHallucination } from "./listener";
+import { primaryLanguage, speechMessage } from "./language";
 import { StreamAgreement } from "./stream";
 import type { Speech } from "./speak";
 import type { Transcript } from "../host/runtime";
@@ -64,10 +65,11 @@ export type MicroturnDeps = {
 };
 
 export function microturnSystemPrompt(language: string, tickSeconds: number, maxWords: number): string {
-  if (language.toLowerCase().startsWith("pt")) {
-    return `Esta é uma chamada ao vivo. Você e a pessoa podem falar ao mesmo tempo. A cada ${tickSeconds} segundos, você recebe um fragmento da transcrição contínua do microfone ou <no voice> quando não houver fala. Responda com até ${maxWords} palavras novas para dizer agora, ou exatamente <listen> para não acrescentar nada. Cada fragmento é uma atualização, não um turno completo. Use interjeições curtas raramente. Se a pessoa interromper, pare e responda <listen>. Avise imediatamente sobre qualquer perigo. Não use ferramentas. Responda somente com as palavras a dizer ou <listen>.`;
+  const instruction = speechMessage(language, "say.language", { language });
+  if (primaryLanguage(language) === "pt") {
+    return `Esta é uma chamada ao vivo. Você e a pessoa podem falar ao mesmo tempo. A cada ${tickSeconds} segundos, você recebe um fragmento da transcrição contínua do microfone ou <no voice> quando não houver fala. Responda com até ${maxWords} palavras novas para dizer agora, ou exatamente <listen> para não acrescentar nada. Cada fragmento é uma atualização, não um turno completo. Use interjeições curtas raramente. Se a pessoa interromper, pare e responda <listen>. Avise imediatamente sobre qualquer perigo. Não use ferramentas. Responda somente com as palavras a dizer ou <listen>. ${instruction}`;
   }
-  return `This is a live call. You and the user can speak at the same time. Every ${tickSeconds} seconds, you receive a streaming transcript fragment from the microphone, or <no voice> when there is no speech. Reply with up to ${maxWords} new words to say now, or exactly <listen> to add nothing. Treat each fragment as an update, not a complete turn. Use short fillers only rarely. If interrupted, stop and reply <listen>. Warn immediately about danger. Do not use tools. Reply only with words to say or <listen>.`;
+  return `This is a live call. You and the user can speak at the same time. Every ${tickSeconds} seconds, you receive a streaming transcript fragment from the microphone, or <no voice> when there is no speech. Reply with up to ${maxWords} new words to say now, or exactly <listen> to add nothing. Treat each fragment as an update, not a complete turn. Use short fillers only rarely. If interrupted, stop and reply <listen>. Warn immediately about danger. Do not use tools. Reply only with words to say or <listen>. ${instruction}`;
 }
 
 function cleanForPrompt(text: string): string {
@@ -219,7 +221,7 @@ export class MicroturnSession {
       const transcript = await this.deps.transcribe(
         encodeWav(concat(this.ring)),
         this.options.sttModel,
-        this.options.language,
+        primaryLanguage(this.options.language),
       );
       if (!this.active) return;
       const raw = cleanForPrompt(transcript.text ?? "");
