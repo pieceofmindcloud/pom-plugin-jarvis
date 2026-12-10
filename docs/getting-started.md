@@ -21,8 +21,8 @@ With the settings saved, a microphone sits in the top bar, beside the date
 and time: coloured while Jarvis listens, struck through while paused. Click
 it to pause or resume listening in this browser. Say the wake word
 ("Jarvis", or the one you chose) and then the command, in one go or after a
-short pause. A small badge appears at the right of the dock, with waves that
-follow your voice; it thinks, and then it speaks a short answer. Click the
+short pause. A small badge appears at the right of the dock, with a glowing orb
+that follows your voice; it thinks, and then it speaks a short answer. Click the
 badge or press **Esc** to stop it.
 
 It is a conversation: after it answers you can go on talking without the

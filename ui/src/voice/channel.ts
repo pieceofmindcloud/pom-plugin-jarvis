@@ -10,6 +10,8 @@ export type ChannelMessage =
   | { type: "config-changed" }
   | { type: "enrolling"; active: boolean }
   | { type: "phase"; phase: Phase; detail?: string }
+  /** The voice's level, 0..1, while it listens or speaks (for the home screen's orb). */
+  | { type: "level"; value: number }
   | { type: "phase?" }
   | { type: "say"; text: string };
 

@@ -54,7 +54,7 @@ const hostPlugin = {
 rmSync("dist", { recursive: true, force: true });
 mkdirSync("dist", { recursive: true });
 await build({
-  entryPoints: { screens: "src/screens/index.tsx" },
+  entryPoints: { screens: "src/screens/index.tsx", main: "src/screens/mainEntry.ts" },
   outdir: "dist",
   bundle: true,
   format: "esm",
@@ -69,8 +69,9 @@ await build({
   plugins: [hostPlugin],
   logLevel: "info",
 });
-const screensPath = "dist/screens.js";
-writeFileSync(screensPath, namespacePluginCode(readFileSync(screensPath, "utf8")));
+for (const bundle of ["dist/screens.js", "dist/main.js"]) {
+  writeFileSync(bundle, namespacePluginCode(readFileSync(bundle, "utf8")));
+}
 
 const css = namespacePluginCode(readFileSync("src/plugin.css", "utf8"));
 writeFileSync("dist/plugin.css", css);

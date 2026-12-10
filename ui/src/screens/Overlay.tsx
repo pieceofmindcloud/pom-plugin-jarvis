@@ -3,23 +3,18 @@
  * SDK 14 Jarvis lives in the top bar (`Toolbar.tsx`) and beside the dock
  * (`DockBadge.tsx`), and this slot draws nothing; an older POM has neither,
  * so here it draws the microphone mark in the corner and, once awake, the
- * card with the waves. Either way it keeps the shared assistant running
+ * card with the orb. Either way it keeps the shared assistant running
  * (`engine.ts`).
  */
-import { useMemo } from "react";
 import { hostVersion, usePluginI18n, usePomContext } from "../host/runtime";
 import { available, awake, cancel, readLevel, togglePause, useEngine } from "./engine";
 import { MicIcon } from "./Toolbar";
-import { Waves } from "./Waves";
+import { MiniOrb } from "./MiniOrb";
 
 export function Overlay() {
   const { t, locale } = usePluginI18n();
   const { locale: pomLocale } = usePomContext();
   const engine = useEngine(t, locale || pomLocale);
-  const reducedMotion = useMemo(
-    () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches,
-    [],
-  );
   if (hostVersion() >= 14 || !available(engine) || !engine.leading) return null;
   const { phase, detail, text, paused, modelReady } = engine;
   const listening = phase === "idle" || awake(phase);
@@ -30,7 +25,7 @@ export function Overlay() {
       {awake(phase) ? (
         <div className={`pb-assistant pb-assistant-${phase}`} role="status" title={t("overlay.stopHint")} onClick={cancel}>
           <div className="pb-assistant-glow" aria-hidden="true" />
-          <Waves phase={phase} level={readLevel} reducedMotion={reducedMotion} />
+          <MiniOrb phase={phase} level={readLevel} className="pb-orb-card" rings />
           <div className="pb-assistant-text">
             <span className="pb-assistant-detail">{phase === "error" ? t("overlay.error") : detail}</span>
             {text || phase === "error" ? <p>{phase === "error" ? detail : text}</p> : null}

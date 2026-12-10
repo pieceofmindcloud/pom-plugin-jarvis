@@ -43,7 +43,7 @@
   ],
   "screens": {
     "main": {
-      "module": "ui/screens.js",
+      "module": "ui/main.js",
       "export": "main",
       "styles": [
         "ui/plugin.css"
@@ -90,6 +90,7 @@
   },
   "assets": [
     "ui/screens.js",
+    "ui/main.js",
     "ui/plugin.css",
     "ui/icon.png",
     "i18n/en.json",

@@ -22,6 +22,7 @@ import {
   type NetworkVoice,
 } from "../host/runtime";
 import { useScreenReady } from "../host/ready";
+import { Orb } from "./Orb";
 import { encodeWav } from "../voice/audio";
 import type { Config, Target } from "../voice/assistant";
 import { openChannel, type Phase } from "../voice/channel";
@@ -227,6 +228,9 @@ export function Main() {
   const configRef = useRef<Config | null>(null);
   configRef.current = config;
   const channel = useRef<ReturnType<typeof openChannel> | null>(null);
+  // the voice's level, which the assistant sends over the channel
+  const heard = useRef(0);
+  const readHeard = useCallback(() => heard.current, []);
 
   useEffect(() => {
     rpc<{ config?: Config; error?: string }>("config").then(
@@ -247,6 +251,7 @@ export function Main() {
     networkVoices().then(setNetwork, () => {});
     channel.current = openChannel((message) => {
       if (message.type === "phase") setPhase(message.phase);
+      else if (message.type === "level") heard.current = message.value;
     });
     channel.current.post({ type: "phase?" });
     const onVoices = () => setVoices(browserVoices());
@@ -350,16 +355,9 @@ export function Main() {
     <div className="pb-page pb-hud">
       <div className="pb-grid-bg" aria-hidden />
 
-      {/* ── the reactor and the greeting ─────────────────────────────── */}
+      {/* ── the orb and the greeting ──────────────────────────────────── */}
       <section className="pb-hero">
-        <div className={`pb-reactor pb-reactor-${phase}`} aria-hidden>
-          <i className="pb-ring pb-ring-ticks" />
-          <i className="pb-ring pb-ring-segments" />
-          <i className="pb-ring pb-ring-inner" />
-          <i className="pb-core">
-            <b /><b /><b /><b /><b />
-          </i>
-        </div>
+        <Orb phase={phase} level={readHeard} className="pb-orb" />
         <div className="pb-hello">
           <p className="pb-hello-1">{greeting(t)}</p>
           <p className="pb-hello-2">{t("home.help")}</p>

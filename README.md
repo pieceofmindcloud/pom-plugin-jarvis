@@ -68,8 +68,10 @@ error; older hosts show why the feature is unavailable.
 | `ui/src/screens/Toolbar.tsx` | `shell.toolbar`: the microphone switch beside the clock |
 | `ui/src/screens/DockBadge.tsx` | `shell.dock`: the small badge while it listens, thinks or speaks |
 | `ui/src/screens/Overlay.tsx` | `shell.overlay`: the corner mark and card, only on a host older than SDK 14 |
-| `ui/src/screens/Waves.tsx` | the canvas waves that follow the voice |
-| `ui/src/screens/Main.tsx` | the settings screen |
+| `ui/src/screens/Orb.tsx` | the home screen's orb: a Three.js plexus sphere inside HUD rings, coloured by the phase and swelling with the voice (its own bundle, `ui/main.js`) |
+| `ui/src/screens/MiniOrb.tsx` | the light Canvas 2D orb of the dock badge and the overlay card |
+| `ui/src/screens/orbStyle.ts` | the orbs' shared phase colours, sphere points and plexus pairs |
+| `ui/src/screens/Main.tsx` | the settings screen (`mainEntry.ts` builds it as `ui/main.js`, so Three.js stays out of the slots' `screens.js`) |
 | `ui/src/voice/` | microphone and WAV (`audio.ts`), wake word (`wake.ts`), the loop (`listener.ts`), phases (`assistant.ts`), full-duplex turn loop (`microturn.ts`) and local-agreement transcript (`stream.ts`), speech (`speak.ts`), screen/overlay channel (`channel.ts`) |
 | `ui/manifest.json` | `pom-plugin-ui/v1`: menu, routes, screens, i18n, docs, assets |
 | `ui/src/host/` | the only code that reads `__POM_HOST__` (SDK helpers, `ready()`) |

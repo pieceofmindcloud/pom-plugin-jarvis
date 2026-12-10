@@ -84,6 +84,9 @@ let state: EngineState = {
 };
 const watchers = new Set<() => void>();
 let level = 0;
+let levelSent = 0;
+/** How often the level goes over the channel to the home screen. */
+const LEVEL_EVERY_MS = 50;
 let users = 0;
 let stopAll: (() => void) | null = null;
 let translate: Translate = (key) => key;
@@ -123,7 +126,15 @@ const assistant = new Assistant({
     watchers.forEach((watch) => watch());
     channel?.post({ type: "phase", phase, detail });
   },
-  onLevel: (value) => (level = value),
+  onLevel: (value) => {
+    level = value;
+    // the home screen may be another document: tell it, a few times a second
+    const now = Date.now();
+    if (now - levelSent >= LEVEL_EVERY_MS) {
+      levelSent = now;
+      channel?.post({ type: "level", value });
+    }
+  },
   t: (key, values) => translate(key, values),
 });
 
