@@ -299,6 +299,12 @@ export class VoiceListener {
         if (match && text.trim().length - match.rest.length <= match.word.length + 4) {
           word = match.word;
           text = match.rest;
+          if (!text && this.mic) {
+            // The person can call its name again during a follow-up, too.
+            this.events.onState("listening");
+            this.events.onWake?.(word, "");
+            return;
+          }
         }
       }
       // What Whisper writes for silence or noise is no command, wake word or not.

@@ -25,6 +25,12 @@ short pause. A small badge appears at the right of the dock, with a glowing orb
 that follows your voice; it thinks, and then it speaks a short answer. Click the
 badge or press **Esc** to stop it.
 
+With spoken replies on, saying just the wake word gets a short greeting.
+You can start speaking without waiting for it to finish. If a request takes
+more than a moment to answer, Jarvis may say something like “Just a moment.”
+It varies both kinds of phrases and skips the waiting phrase for fast replies.
+These cues are for standard voice mode, not experimental duplex calls.
+
 It is a conversation: after it answers you can go on talking without the
 wake word, for the seconds set in **Conversation**. You can also speak while
 it talks: it ends the sentence it is saying and goes straight to your new

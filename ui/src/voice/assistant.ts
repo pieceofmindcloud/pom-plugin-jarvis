@@ -102,6 +102,11 @@ export type AssistantDeps = {
 export const ERROR_MS = 4000;
 /** How long the echo guard lasts after it stopped speaking (the room's tail). */
 export const ECHO_TAIL_MS = 600;
+/** A fast answer needs no spoken filler. */
+export const WAIT_CUE_MS = 1500;
+type Cue = "wake" | "wait";
+const CUE_COUNT = 4;
+
 /** How long what it said counts as a possible echo. */
 const SPOKEN_MEMORY_MS = 15_000;
 /** What it said stays in its history this long: a sentence said again inside it is skipped. */
@@ -192,6 +197,13 @@ export class Assistant {
   private speech: Speech | null = null;
   private spoken: Array<{ text: string; at: number }> = [];
   private echoTimer: ReturnType<typeof setTimeout> | null = null;
+  private waitTimer: ReturnType<typeof setTimeout> | null = null;
+  private playingCue = false;
+  private spokenCues: Array<{ text: string; at: number }> = [];
+  private cueChoices: Record<Cue, { remaining: number[]; last: number }> = {
+    wake: { remaining: [], last: -1 },
+    wait: { remaining: [], last: -1 },
+  };
 
   private conversation = false;
   private followTimer: ReturnType<typeof setTimeout> | null = null;
@@ -218,6 +230,7 @@ export class Assistant {
   configure(config: Config) {
     this.config = config;
     this.listener?.update(config);
+    if (!config.speak && this.playingCue) this.speech?.stop();
     if (!config.microturn_enabled) this.microturn?.stop();
     void this.sync();
   }
@@ -247,7 +260,8 @@ export class Assistant {
         onState: (state, detail) => this.onListener(state, detail),
         onCommand: (command) => this.onCommand(command),
         onWake: (_word, rest) => {
-          if (this.config?.microturn_enabled) this.startMicroturn(rest);
+          if (this.config?.microturn_enabled && this.deps.microturnCall) this.startMicroturn(rest);
+          else if (!rest && !this.working && !this.recording && !this.transcribing) this.playCue("wake");
         },
         onLevel: (level) => !this.speaking && !this.microturnSpeaking && this.deps.onLevel(level),
       },
@@ -440,7 +454,10 @@ export class Assistant {
     // Its own voice coming back through the microphone. Checked whenever the
     // command arrives: the transcription ends after the speech did, so a check
     // only while speaking let the echo through as a new request.
-    if (!command.wake_word && isEcho(command.text, this.recentlySaid())) {
+    // The wake recording itself may contain the greeting, even though it
+    // already has a wake word. Check each cue on its own, not their combined vocabulary.
+    if (this.spokenCues.some(({ text, at }) => Date.now() - at < SPOKEN_MEMORY_MS && isEcho(command.text, [text]))
+      || (!command.wake_word && isEcho(command.text, this.recentlySaid()))) {
       this.refresh();
       this.idleSoon();
       return;
@@ -453,7 +470,9 @@ export class Assistant {
     if (!this.config) return;
     this.openConversation();
     this.replies = [];
-    this.speech?.finish?.();
+    this.clearWaitCue();
+    if (this.playingCue) this.speech?.stop();
+    else this.speech?.finish?.();
     this.commands.push(command);
     this.show(command.text);
     this.refresh();
@@ -471,6 +490,12 @@ export class Assistant {
         this.refresh();
         const abort = new AbortController();
         this.abort = abort;
+        if (config.speak && !this.microturn?.running) {
+          this.waitTimer = setTimeout(() => {
+            this.waitTimer = null;
+            if (!this.recording && !this.transcribing) this.playCue("wait");
+          }, WAIT_CUE_MS);
+        }
         try {
           let reply: string;
           // the spoken text already queued while the reply was written
@@ -537,7 +562,10 @@ export class Assistant {
           if (generation !== this.generation) return;
           this.fail(error instanceof Error ? error.message : String(error));
         } finally {
-          if (this.abort === abort) this.abort = null;
+          if (this.abort === abort) {
+            this.clearWaitCue();
+            this.abort = null;
+          }
         }
       }
     } finally {
@@ -615,6 +643,27 @@ export class Assistant {
 
   // ── Speaking ──────────────────────────────────────────────────────────────
 
+  private clearWaitCue() {
+    if (this.waitTimer !== null) clearTimeout(this.waitTimer);
+    this.waitTimer = null;
+  }
+
+  /** Random draw without replacement, avoiding a repeat across rounds too. */
+  private playCue(kind: Cue) {
+    if (!this.config?.speak || this.error || this.speaking || this.replies.length || this.microturn?.running) return;
+    const choice = this.cueChoices[kind];
+    if (choice.remaining.length === 0) choice.remaining = Array.from({ length: CUE_COUNT }, (_, i) => i);
+    const eligible = choice.remaining.filter((i) => i !== choice.last);
+    const next = eligible[Math.floor(Math.random() * eligible.length)];
+    const key = `say.cue.${kind}.${next}`;
+    const text = this.deps.t(key);
+    if (!text || text === key) return;
+    choice.last = next;
+    choice.remaining = choice.remaining.filter((i) => i !== next);
+    if (kind === "wake") this.openConversation();
+    void this.speakQueue(text);
+  }
+
   /** Speaks `text` (a plugin's `jarvis.say`) after what is being said. */
   async say(text: string) {
     if (!text.trim()) return;
@@ -622,14 +671,20 @@ export class Assistant {
     await this.speakQueue();
   }
 
-  private async speakQueue() {
+  private async speakQueue(cue?: string) {
+    if (this.replies.some((reply) => reply.trim())) {
+      this.clearWaitCue();
+      if (this.playingCue) this.speech?.stop();
+    }
     if (this.speaking) return;
     const generation = this.generation;
-    while (this.replies.length > 0 && generation === this.generation) {
-      const reply = this.replies.shift()!;
+    while ((cue || this.replies.length > 0) && generation === this.generation) {
+      const isCue = cue !== undefined;
+      const reply = cue ?? this.replies.shift()!;
+      cue = undefined;
       const aloud = this.config?.speak !== false;
-      // It does not say again what it said a moment ago, sentence by sentence.
-      const earlier = aloud ? this.history().map((s) => s.text) : [];
+      // Ready-made cues rotate separately from the actual answer history.
+      const earlier = aloud && !isCue ? this.history().map((s) => s.text) : [];
       const text = splitSaid(reply)
         .filter((sentence) => !isRepeat(sentence, earlier))
         .join(" ");
@@ -640,11 +695,21 @@ export class Assistant {
       this.listener?.setEcho(true);
       this.show(text);
       this.refresh();
-      if (aloud) for (const sentence of splitSaid(text)) this.spoken.push({ text: sentence, at: Date.now() });
+      if (isCue) {
+        const now = Date.now();
+        this.spokenCues = this.spokenCues.filter(({ at }) => now - at < SPOKEN_MEMORY_MS);
+        this.spokenCues.push({ text, at: now });
+      } else if (aloud) {
+        for (const sentence of splitSaid(text)) this.spoken.push({ text: sentence, at: Date.now() });
+      }
       const speech = aloud ? this.deps.speak(text, (level) => this.deps.onLevel(level)) : silent(readingMs(text));
       this.speech = speech;
+      this.playingCue = isCue;
       await speech.done;
-      if (this.speech === speech) this.speech = null;
+      if (this.speech === speech) {
+        this.speech = null;
+        this.playingCue = false;
+      }
     }
     if (generation !== this.generation) return;
     this.speaking = false;
@@ -660,6 +725,8 @@ export class Assistant {
   /** Stops what is under way (the request, the voice, the recording) and ends the conversation. */
   cancel() {
     this.generation += 1;
+    this.clearWaitCue();
+    this.playingCue = false;
     this.microturn?.stop();
     this.microturn = null;
     this.microturnSpeaking = false;

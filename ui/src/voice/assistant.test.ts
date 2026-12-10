@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Assistant, isEcho, isRepeat, words, type AskOptions, type AssistantDeps, type Config } from "./assistant";
+import pt from "../../../i18n/pt-BR.json";
+import { Assistant, WAIT_CUE_MS, isEcho, isRepeat, words, type AskOptions, type AssistantDeps, type Config } from "./assistant";
 import type { Phase } from "./channel";
 import { isHallucination, type Command } from "./listener";
 
@@ -42,7 +43,9 @@ function harness(overrides: Partial<AssistantDeps> = {}) {
     },
     onPhase: (phase, _detail, text) => phases.push([phase, text]),
     onLevel: () => {},
-    t: (key, values) => (values ? `${key} ${JSON.stringify(values)}` : key),
+    t: (key, values) => key.startsWith("say.cue.")
+      ? pt[key as keyof typeof pt] ?? key
+      : values ? `${key} ${JSON.stringify(values)}` : key,
     openMic: async () => ({ onFrame: (handler) => (frames = handler), stop: () => (frames = null) }),
     toolSteps: true,
     ...overrides,
@@ -67,6 +70,144 @@ test("it opens the microphone only when active and ready, and closes it after", 
   assert.equal(mic(), null);
   assert.equal(phases.at(-1)?.[0], "off");
   assistant.dispose();
+});
+
+test("bare wakes greet without repeats, and the wake recording rejects the greeting's echo", async () => {
+  let transcript = "";
+  const asked: string[] = [];
+  const { assistant, mic, spoken } = harness({
+    transcribe: async () => ({ text: transcript, language: "pt", duration: 1 }),
+    ask: async (text) => {
+      asked.push(text);
+      return { text: "Claro.", model: "", session: "" };
+    },
+  });
+  assistant.configure({ ...config, follow_up_s: 0, silence_ms: 300 });
+  assistant.setActive(true);
+  await settle();
+  const talk = async (text: string) => {
+    transcript = text;
+    for (let i = 0; i < 5; i += 1) mic()?.(new Float32Array(4096).fill(0.5));
+    await settle();
+  };
+  const quiet = async () => {
+    for (let i = 0; i < 6; i += 1) mic()?.(new Float32Array(4096));
+    await settle();
+  };
+  try {
+    for (let i = 0; i < 6; i += 1) {
+      await talk("Jarvis");
+      const greeting = spoken[i];
+      assert.ok(greeting, "greets before the command is transcribed");
+      // On the last wake, a real command follows instead of the echo.
+      await talk(i === 5 ? "Que horas são?" : greeting);
+      await quiet();
+    }
+    assert.equal(new Set(spoken.slice(0, 4)).size, 4);
+    assert.notEqual(spoken[3], spoken[4]);
+    assert.deepEqual(asked, ["Que horas são?"]);
+    await talk("Jarvis, acenda a luz");
+    await quiet();
+    assert.deepEqual(asked, ["Que horas são?", "acenda a luz"]);
+    assert.deepEqual(spoken.slice(6), ["Claro.", "Claro."], "inline command gets an answer but no greeting");
+    assistant.configure({ ...config, speak: false, follow_up_s: 0, silence_ms: 300 });
+    await talk("Jarvis");
+    await quiet();
+    assert.equal(spoken.length, 8, "a bare wake stays silent when muted");
+  } finally {
+    assistant.dispose();
+  }
+});
+
+test("saying only the wake word again during a follow-up also gets a greeting", async () => {
+  const { assistant, mic, spoken } = harness({
+    transcribe: async () => ({ text: "Jarvis", language: "pt", duration: 1 }),
+  });
+  assistant.configure({ ...config, silence_ms: 300 });
+  assistant.setActive(true);
+  try {
+    await settle();
+    await assistant.handle(command);
+    await settle();
+    for (let i = 0; i < 8; i += 1) mic()?.(new Float32Array(2048).fill(0.5));
+    for (let i = 0; i < 6; i += 1) mic()?.(new Float32Array(2048));
+    await settle();
+    assert.equal(spoken.length, 2);
+    assert.ok(Object.entries(pt).some(([key, text]) => key.startsWith("say.cue.wake.") && text === spoken[1]));
+  } finally {
+    assistant.dispose();
+  }
+});
+
+test("a pending command gets one waiting cue, which gives way to a streamed reply", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let resolve!: (answer: { text: string; model: string; session: string }) => void;
+  let options!: AskOptions;
+  const spoken: string[] = [];
+  let stopped = 0;
+  const { assistant } = harness({
+    ask: (_text, opts) => {
+      options = opts;
+      return new Promise((done) => (resolve = done));
+    },
+    speak: (text) => {
+      spoken.push(text);
+      if (text === "São três horas.") return { done: Promise.resolve(), stop: () => {} };
+      let end!: () => void;
+      const done = new Promise<void>((finish) => (end = finish));
+      return { done, stop: () => { stopped += 1; end(); } };
+    },
+  });
+  assistant.configure(config);
+  try {
+    const handling = assistant.handle(command);
+    t.mock.timers.tick(WAIT_CUE_MS - 1);
+    assert.deepEqual(spoken, []);
+    t.mock.timers.tick(1);
+    assert.ok(Object.entries(pt).some(([key, text]) => key.startsWith("say.cue.wait.") && text === spoken[0]));
+    t.mock.timers.tick(3 * WAIT_CUE_MS);
+    assert.equal(spoken.length, 1);
+    const text = "[voice]São três horas.[/voice]";
+    options.onProgress?.(text);
+    assert.equal(stopped, 1);
+    await Promise.resolve();
+    assert.equal(spoken[1], "São três horas.");
+    resolve({ text, model: "", session: "" });
+    await handling;
+  } finally {
+    assistant.dispose();
+  }
+});
+
+test("a streamed answer or cancellation before the delay suppresses the waiting cue", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let reply!: AskOptions;
+  let release!: (answer: { text: string; model: string; session: string }) => void;
+  const { assistant, spoken } = harness({
+    ask: (_text, options) => {
+      reply = options;
+      return new Promise((resolve) => (release = resolve));
+    },
+  });
+  assistant.configure(config);
+  try {
+    const first = assistant.handle(command);
+    const text = "[voice]São três horas.[/voice]";
+    reply.onProgress?.(text);
+    await Promise.resolve();
+    t.mock.timers.tick(WAIT_CUE_MS);
+    assert.deepEqual(spoken, ["São três horas."]);
+    release({ text, model: "", session: "" });
+    await first;
+    const second = assistant.handle(command);
+    assistant.cancel();
+    t.mock.timers.tick(WAIT_CUE_MS);
+    release({ text: "tarde demais", model: "", session: "" });
+    await second;
+    assert.deepEqual(spoken, ["São três horas."]);
+  } finally {
+    assistant.dispose();
+  }
 });
 
 test("the wake word starts micro-turns without sending any tick to the POM Chat", async () => {
