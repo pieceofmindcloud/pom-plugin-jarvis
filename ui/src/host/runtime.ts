@@ -127,6 +127,11 @@ type ScopedApi = {
     voices: () => Promise<NetworkVoice[]>;
     speak: (text: string, options: { voice: string; speed?: number; signal?: AbortSignal }) => Promise<Blob>;
   };
+  /** Host version 16: calls a route on a plugin engine. */
+  engine?: {
+    call: (engineCode: string, path: string, body: unknown, options?: { signal?: AbortSignal }) => Promise<unknown>;
+    models: (engineCode: string) => Promise<string[]>;
+  };
 };
 
 export type Transcript = { text: string; language: string; duration: number };
@@ -178,9 +183,33 @@ function maybeHost(): PomHost | undefined {
   return (globalThis as typeof globalThis & { __POM_HOST__?: PomHost }).__POM_HOST__;
 }
 
-/** The host SDK version: 2 events, 4 RPC, 5 `ui.Tabs`, 6 `ready()`, 7 the loader. */
+/** The host SDK version: 2 events, 4 RPC, 6 `ready()`, 7 the loader, 16 engine calls. */
 export function hostVersion(): number {
   return maybeHost()?.version ?? 1;
+}
+
+/** Whether SDK 16's plugin engine bridge is present, with a user-facing reason. */
+export function engineAvailability(): { available: boolean; reason?: string } {
+  if (hostVersion() < 16) return { available: false, reason: "needsHost16" };
+  const engine = scoped()?.engine;
+  if (typeof engine?.call !== "function" || typeof engine?.models !== "function") {
+    return { available: false, reason: "engineUnavailable" };
+  }
+  return { available: true };
+}
+
+/** The models served by a network engine (host version 16). */
+export function engineModels(engineCode: string): Promise<string[]> {
+  const availability = engineAvailability();
+  if (!availability.available) return Promise.reject(new Error(availability.reason));
+  return scoped()!.engine!.models(engineCode);
+}
+
+/** Calls an engine route (host version 16). */
+export function engineCall<T>(engineCode: string, path: string, body: unknown, signal?: AbortSignal): Promise<T> {
+  const availability = engineAvailability();
+  if (!availability.available) return Promise.reject(new Error(availability.reason));
+  return scoped()!.engine!.call(engineCode, path, body, signal ? { signal } : undefined) as Promise<T>;
 }
 
 /** The POM's own components, so the screen looks like the rest of the panel. */

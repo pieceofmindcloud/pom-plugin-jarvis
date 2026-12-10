@@ -59,6 +59,8 @@ const ECHO_OVER = 2.5;
 export type ListenerEvents = {
   onState: (state: VoiceState, detail?: string) => void;
   onCommand: (command: Command) => void;
+  /** Wake match: the same Whisper window may already contain words after the wake word. */
+  onWake?: (word: string, rest: string) => void;
   /** Loudness of every frame, 0..1, for the waves. */
   onLevel?: (level: number) => void;
 };
@@ -80,6 +82,7 @@ export class VoiceListener {
   private onsetFor = 0;
   private voicedFor = 0;
   private echo = false;
+  private microturn: ((frame: Float32Array, hasVoice: boolean) => void) | null = null;
   /** The assistant's own voice as the microphone hears it (a slow-falling average). */
   private echoLevel = 0;
 
@@ -111,6 +114,15 @@ export class VoiceListener {
     if (!on) this.echoLevel = 0;
   }
 
+  /** Routes frames to the experimental full-duplex loop while retaining this microphone. */
+  setMicroturn(handler: ((frame: Float32Array, hasVoice: boolean) => void) | null) {
+    this.microturn = handler;
+    this.ring = [];
+    this.command = [];
+    this.sinceCheck = 0;
+    this.spokeSinceCheck = false;
+  }
+
   get inConversation(): boolean {
     return this.conversation;
   }
@@ -129,6 +141,7 @@ export class VoiceListener {
   stop() {
     this.mic?.stop();
     this.mic = null;
+    this.microturn = null;
     this.ring = [];
     this.command = [];
     this.set("off");
@@ -164,6 +177,10 @@ export class VoiceListener {
     const speaking = level > this.threshold;
     // What it hears of itself between a person's words: rises fast, falls slowly.
     if (this.echo && !speaking) this.echoLevel += (level - this.echoLevel) * (level > this.echoLevel ? 0.4 : 0.05);
+    if (this.microturn) {
+      this.microturn(frame, speaking);
+      return;
+    }
     if (this.state === "recording" || this.state === "heard") {
       this.command.push(frame);
       this.recordedFor += seconds;
@@ -227,6 +244,15 @@ export class VoiceListener {
         this.recordedFor = 0;
         this.quietFor = 0;
         this.ring = [];
+        this.events.onWake?.(match.word, match.rest);
+        if (this.microturn) {
+          // The wake window has already handed its post-wake words to the
+          // micro-turn loop; do not later finish this as a VAD command.
+          this.heardWord = "";
+          this.prefix = "";
+          this.set("listening");
+          return;
+        }
         this.set("heard", match.word);
       }
     } catch (error) {

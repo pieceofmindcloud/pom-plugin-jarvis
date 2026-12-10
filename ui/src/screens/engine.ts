@@ -17,6 +17,7 @@ import {
   audioModels,
   chatAsk,
   chatSend,
+  engineCall,
   hostVersion,
   networkSynthesize,
   onChatReply,
@@ -102,6 +103,7 @@ const assistant = new Assistant({
     hostVersion() >= 14
       ? { text: await chatSend(text, options.system, options.onProgress, options.said, options.onTool), model: "", session: "" }
       : chatAsk(text, options),
+  microturnCall: (request, signal) => engineCall("basalt", "turn", request, signal),
   deliver,
   // POM 15 tells each tool call: the assistant says a few, the model announces none
   toolSteps: hostVersion() >= 15,

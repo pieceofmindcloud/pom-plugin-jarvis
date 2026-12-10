@@ -13,6 +13,8 @@ import {
   assistantSupported,
   audioModels,
   chatModels,
+  engineAvailability,
+  engineModels,
   networkSynthesize,
   networkVoices,
   rpc,
@@ -209,6 +211,8 @@ export function Main() {
   const [config, setConfig] = useState<Config | null>(null);
   const [models, setModels] = useState<string[]>([]);
   const [llms, setLlms] = useState<string[]>([]);
+  const [microturnModels, setMicroturnModels] = useState<string[]>([]);
+  const [microturnReason, setMicroturnReason] = useState<string | null>(null);
   const [plugins, setPlugins] = useState<PluginTarget[]>([]);
   const [harness, setHarness] = useState(false);
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>(browserVoices);
@@ -220,7 +224,7 @@ export function Main() {
   const [error, setError] = useState("");
   const [overview, setOverview] = useState<Overview>({ counters: [], loading: true });
   const [stats, setStats] = useState<Network>({ models: null, serving: null, inFlight: null, machines: null });
-  const [tab, setTab] = useState<"routines" | "listen" | "target" | "voice">("routines");
+  const [tab, setTab] = useState<"routines" | "listen" | "target" | "voice" | "microturn">("routines");
   const [open, setOpen] = useState<string | null>(null);
   const configRef = useRef<Config | null>(null);
   configRef.current = config;
@@ -240,6 +244,11 @@ export function Main() {
     );
     audioModels().then(setModels, (e) => setError(e instanceof Error ? e.message : String(e)));
     chatModels().then(setLlms, () => {});
+    const engine = engineAvailability();
+    setMicroturnReason(engine.available ? null : engine.reason ?? "engineUnavailable");
+    if (engine.available) {
+      engineModels("basalt").then(setMicroturnModels, () => setMicroturnReason("engineUnavailable"));
+    }
     networkVoices().then(setNetwork, () => {});
     channel.current = openChannel((message) => {
       if (message.type === "phase") setPhase(message.phase);
@@ -382,7 +391,7 @@ export function Main() {
 
       {/* ── tabs ─────────────────────────────────────────────────────── */}
       <nav className="pb-tabs">
-        {(["routines", "listen", "target", "voice"] as const).map((id) => (
+        {(["routines", "listen", "target", "voice", "microturn"] as const).map((id) => (
           <button key={id} type="button" className={tab === id ? "pb-tab pb-tab-on" : "pb-tab"} onClick={() => setTab(id)}>
             {t(`home.tab.${id}`)}
           </button>
@@ -584,6 +593,51 @@ export function Main() {
                 <input className="pb-input" type="number" min={400} max={5000} step={100} value={config.silence_ms} onChange={(e) => change({ silence_ms: Number(e.target.value) })} />
               </label>
             </div>
+          </div>
+        </Card>
+      ) : null}
+
+      {tab === "microturn" ? (
+        <Card title={t("microturn.title")} subtitle={t("microturn.subtitle")}>
+          <div className="pb-form">
+            {microturnReason ? <p className="pb-error">{t(`microturn.reason.${microturnReason}`)}</p> : null}
+            <label className="pb-check">
+              <input
+                type="checkbox"
+                checked={config.microturn_enabled}
+                disabled={microturnReason !== null}
+                onChange={(e) => change({ microturn_enabled: e.target.checked })}
+              />
+              <span>{t("microturn.enabled")}</span>
+            </label>
+            <div className="pb-grid">
+              <label className="pb-field">
+                <span>{t("microturn.model")}</span>
+                <input
+                  className="pb-input"
+                  list="pb-microturn-models"
+                  value={config.microturn_model}
+                  placeholder="Qwen4-35B-A3B"
+                  onChange={(e) => change({ microturn_model: e.target.value.trim() })}
+                  disabled={microturnReason !== null}
+                />
+                <datalist id="pb-microturn-models">{microturnModels.map((model) => <option key={model} value={model} />)}</datalist>
+                <small>{t("microturn.modelHint")}</small>
+              </label>
+              <label className="pb-field">
+                <span>{t("microturn.tick", { value: config.microturn_tick_s.toFixed(1) })}</span>
+                <input type="range" min={0.2} max={3} step={0.1} value={config.microturn_tick_s} onChange={(e) => change({ microturn_tick_s: Number(e.target.value) })} />
+              </label>
+              <label className="pb-field">
+                <span>{t("microturn.threshold", { value: config.microturn_listen_threshold.toFixed(2) })}</span>
+                <input type="range" min={0} max={1} step={0.05} value={config.microturn_listen_threshold} onChange={(e) => change({ microturn_listen_threshold: Number(e.target.value) })} />
+              </label>
+              <label className="pb-field">
+                <span>{t("microturn.words")}</span>
+                <input className="pb-input" type="number" min={1} max={12} value={config.microturn_max_words} onChange={(e) => change({ microturn_max_words: Number(e.target.value) })} />
+              </label>
+            </div>
+            <small className="pb-sub">{t("microturn.privacy")}</small>
           </div>
         </Card>
       ) : null}

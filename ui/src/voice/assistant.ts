@@ -26,6 +26,7 @@ import { hasVoice, voicePart, voiceSoFar, type Speech } from "./speak";
 import type { ChatAnswer, Transcript } from "../host/runtime";
 import { StepNarrator } from "./steps";
 import { findRoutines, matchRoutine, stepText, type Routine } from "./routine";
+import { MicroturnSession, type TurnRequest, type TurnResponse } from "./microturn";
 
 export type Target = {
   kind: "chat" | "harness" | "plugin" | "tool";
@@ -50,6 +51,12 @@ export type Config = VoiceSettings & {
   target: Target;
   /** Spoken phrases that run steps of their own (`routine.ts`). */
   routines: Routine[];
+  /** Experimental full-duplex micro-turn mode (requires host SDK 16 and Basalt). */
+  microturn_enabled: boolean;
+  microturn_model: string;
+  microturn_tick_s: number;
+  microturn_listen_threshold: number;
+  microturn_max_words: number;
 };
 
 /** The outcome of a delivery to a plugin (`rpc.delivery`). */
@@ -74,6 +81,8 @@ export type AskOptions = {
 export type AssistantDeps = {
   transcribe: (file: Blob, model: string, language: string) => Promise<Transcript>;
   ask: (text: string, options: AskOptions) => Promise<ChatAnswer>;
+  /** Basalt's host SDK 16 `turn` route. */
+  microturnCall?: (request: TurnRequest, signal: AbortSignal) => Promise<TurnResponse>;
   /** Sends the command to a plugin and resolves with how it went. */
   deliver: (command: Command, signal: AbortSignal) => Promise<Delivered>;
   speak: (text: string, onLevel: (level: number) => void) => Speech;
@@ -189,6 +198,8 @@ export class Assistant {
   private followTimer: ReturnType<typeof setTimeout> | null = null;
   private error = "";
   private errorTimer: ReturnType<typeof setTimeout> | null = null;
+  private microturn: MicroturnSession | null = null;
+  private microturnSpeaking = false;
 
   constructor(private deps: AssistantDeps) {}
 
@@ -208,6 +219,7 @@ export class Assistant {
   configure(config: Config) {
     this.config = config;
     this.listener?.update(config);
+    if (!config.microturn_enabled) this.microturn?.stop();
     void this.sync();
   }
 
@@ -235,7 +247,10 @@ export class Assistant {
       {
         onState: (state, detail) => this.onListener(state, detail),
         onCommand: (command) => this.onCommand(command),
-        onLevel: (level) => !this.speaking && this.deps.onLevel(level),
+        onWake: (_word, rest) => {
+          if (this.config?.microturn_enabled) this.startMicroturn(rest);
+        },
+        onLevel: (level) => !this.speaking && !this.microturnSpeaking && this.deps.onLevel(level),
       },
       this.deps.openMic,
     );
@@ -252,8 +267,8 @@ export class Assistant {
 
   private onListener(state: VoiceState, detail?: string) {
     if (state === "heard" || state === "recording") {
-      this.recording = true;
-      if (state === "heard") this.openConversation();
+      this.recording = !this.microturn;
+      if (state === "heard" && !this.microturn) this.openConversation();
     } else if (state === "transcribing") {
       this.recording = false;
       this.transcribing += 1;
@@ -277,6 +292,9 @@ export class Assistant {
     if (this.error) {
       phase = "error";
       detail = this.error;
+    } else if (this.microturn?.running) {
+      phase = this.microturn.currentStatus;
+      detail = this.deps.t(`overlay.${phase === "listening" ? "listening" : phase === "thinking" ? "thinking" : "speaking"}`);
     } else if (this.speaking) {
       phase = "speaking";
     } else if (this.working || this.transcribing > 0) {
@@ -315,7 +333,7 @@ export class Assistant {
   // ── The conversation ──────────────────────────────────────────────────────
 
   private openConversation() {
-    if (!this.config || this.config.follow_up_s <= 0) return;
+    if (this.microturn?.running || !this.config || this.config.follow_up_s <= 0) return;
     this.conversation = true;
     this.listener?.setConversation(true);
     if (this.followTimer) clearTimeout(this.followTimer);
@@ -339,7 +357,66 @@ export class Assistant {
     this.followTimer = setTimeout(() => this.closeConversation(), seconds * 1000);
   }
 
-  // ── Commands ──────────────────────────────────────────────────────────────
+  // ── Experimental full-duplex call ─────────────────────────────────────────
+
+  private startMicroturn(initialText: string) {
+    if (!this.config?.microturn_enabled || !this.deps.microturnCall || this.microturn?.running) return;
+    const config = this.config;
+    const bytes = new Uint8Array(12);
+    try {
+      globalThis.crypto?.getRandomValues?.(bytes);
+    } catch {
+      // Older embedded browsers may not expose secure random values.
+    }
+    const random = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+    const callId = random && !/^0+$/.test(random) ? random : `${Date.now()}-${Math.random()}`;
+    let session!: MicroturnSession;
+    session = new MicroturnSession({
+      model: config.microturn_model.trim(),
+      language: config.language || "en",
+      tickSeconds: config.microturn_tick_s,
+      listenThreshold: config.microturn_listen_threshold,
+      maxWords: config.microturn_max_words,
+      sessionId: `jarvis-${callId}`,
+      initialText,
+    }, {
+      transcribe: this.deps.transcribe,
+      call: this.deps.microturnCall,
+      speak: this.deps.speak,
+      speakEnabled: () => this.config?.speak !== false,
+      setEcho: (enabled) => this.listener?.setEcho(enabled),
+      onStatus: (status, text) => {
+        this.microturnSpeaking = status === "speaking";
+        if (text) this.shown = text;
+        this.refresh();
+      },
+      onTranscript: (text) => this.show(text),
+      onLevel: (level) => this.deps.onLevel(level),
+      isEcho: (text) => isEcho(text, [...this.recentlySaid(), ...session.recentlySpoken()]),
+      onError: (error) => {
+        this.fail(error.message);
+        this.replies.push(this.deps.t("say.microturnError", { error: error.message }));
+        void this.speakQueue();
+      },
+      onEnd: () => {
+        if (this.microturn !== session) return;
+        this.microturn = null;
+        this.microturnSpeaking = false;
+        this.listener?.setMicroturn(null);
+        this.listener?.setConversation(false);
+        this.recording = false;
+        this.refresh();
+      },
+    });
+    this.microturn = session;
+    this.conversation = false;
+    this.followTimer && clearTimeout(this.followTimer);
+    this.followTimer = null;
+    this.listener?.setConversation(false);
+    this.listener?.setMicroturn((frame, hasVoice) => session.frame(frame, hasVoice));
+    session.start();
+    this.refresh();
+  }
 
   /** Its history: what it said and when, for `REPEAT_WINDOW_MS`. */
   private history(within = REPEAT_WINDOW_MS): Array<{ text: string; at: number }> {
@@ -578,6 +655,9 @@ export class Assistant {
   /** Stops what is under way (the request, the voice, the recording) and ends the conversation. */
   cancel() {
     this.generation += 1;
+    this.microturn?.stop();
+    this.microturn = null;
+    this.microturnSpeaking = false;
     this.commands = [];
     this.replies = [];
     this.abort?.abort();

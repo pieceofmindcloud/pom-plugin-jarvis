@@ -19,6 +19,11 @@ const config: Config = {
   brief: true,
   instructions: "",
   follow_up_s: 8,
+  microturn_enabled: false,
+  microturn_model: "",
+  microturn_tick_s: 0.6,
+  microturn_listen_threshold: 0.3,
+  microturn_max_words: 3,
   target: { kind: "chat", code: "", tool: "", argument: "", agent: "pi", chat_model: "" },
 };
 
@@ -62,6 +67,42 @@ test("it opens the microphone only when active and ready, and closes it after", 
   await settle();
   assert.equal(mic(), null);
   assert.equal(phases.at(-1)?.[0], "off");
+  assistant.dispose();
+});
+
+test("the wake word starts micro-turns without sending any tick to the POM Chat", async () => {
+  const turns: Array<{ messages: Array<{ role: string; content: string }>; listen_threshold: number }> = [];
+  const asked: string[] = [];
+  let transcriptions = 0;
+  const { assistant, mic } = harness({
+    transcribe: async () => {
+      transcriptions += 1;
+      return { text: transcriptions === 1 ? "Jarvis, hello there" : "hello there", language: "en", duration: 1 };
+    },
+    ask: async (text) => {
+      asked.push(text);
+      return { text: "not used", model: "", session: "" };
+    },
+    microturnCall: async (request) => {
+      turns.push(request);
+      return { text: "<listen>", listen: true };
+    },
+  });
+  assistant.configure({
+    ...config,
+    microturn_enabled: true,
+    microturn_model: "qwen-test",
+    microturn_tick_s: 0.2,
+  });
+  assistant.setActive(true);
+  await settle();
+  for (let i = 0; i < 5; i += 1) mic()?.(new Float32Array(4096).fill(0.5));
+  await new Promise((resolve) => setTimeout(resolve, 260));
+  assert.equal(asked.length, 0);
+  assert.equal(turns.length, 1);
+  assert.match(turns[0].messages[1].content, /hello there/);
+  assert.equal(turns[0].listen_threshold, 0.3);
+  assistant.cancel();
   assistant.dispose();
 });
 

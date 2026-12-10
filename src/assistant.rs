@@ -160,6 +160,12 @@ pub fn sanitize(value: &Value) -> Value {
         // After a reply it keeps listening without the wake word this long
         // (seconds; 0 turns the conversation off).
         "follow_up_s": value["follow_up_s"].as_u64().unwrap_or(8).min(60),
+        // Experimental full-duplex loop. It remains opt-in and is driven by the browser.
+        "microturn_enabled": value["microturn_enabled"].as_bool().unwrap_or(false),
+        "microturn_model": text(&value["microturn_model"], 128),
+        "microturn_tick_s": value["microturn_tick_s"].as_f64().unwrap_or(0.6).clamp(0.2, 3.0),
+        "microturn_listen_threshold": value["microturn_listen_threshold"].as_f64().unwrap_or(0.30).clamp(0.0, 1.0),
+        "microturn_max_words": value["microturn_max_words"].as_u64().unwrap_or(3).clamp(1, 12),
         "target": sanitize_target(&value["target"]),
         "routines": sanitize_routines(&value["routines"]),
     })
@@ -582,12 +588,28 @@ mod tests {
         assert_eq!(clean["rate"], 2.0);
         assert_eq!(clean["brief"], true);
         assert_eq!(clean["follow_up_s"], 8);
+        assert_eq!(clean["microturn_enabled"], false);
+        assert_eq!(clean["microturn_tick_s"], 0.6);
+        assert_eq!(clean["microturn_listen_threshold"], 0.30);
+        assert_eq!(clean["microturn_max_words"], 3);
         let custom = sanitize(
             &json!({"brief": false, "instructions": "Fale como um pirata.", "follow_up_s": 999}),
         );
         assert_eq!(custom["brief"], false);
         assert_eq!(custom["instructions"], "Fale como um pirata.");
         assert_eq!(custom["follow_up_s"], 60);
+        let microturn = sanitize(&json!({
+            "microturn_enabled": true,
+            "microturn_model": "qwen-test",
+            "microturn_tick_s": 0.01,
+            "microturn_listen_threshold": 1.4,
+            "microturn_max_words": 99
+        }));
+        assert_eq!(microturn["microturn_enabled"], true);
+        assert_eq!(microturn["microturn_model"], "qwen-test");
+        assert_eq!(microturn["microturn_tick_s"], 0.2);
+        assert_eq!(microturn["microturn_listen_threshold"], 1.0);
+        assert_eq!(microturn["microturn_max_words"], 12);
         assert_eq!(clean["target"]["kind"], "chat");
         assert_eq!(clean["target"]["code"], "harness");
         let empty = sanitize(&Value::Null);

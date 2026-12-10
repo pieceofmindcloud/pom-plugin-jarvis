@@ -41,6 +41,17 @@ or Piper, host SDK 13 `speech.speak`) or, without one, the browser's
 `speechSynthesis`. The library keeps the settings and delivers a
 command to another plugin through the node's `host_api`.
 
+An opt-in experimental full-duplex mode is available on POM host SDK 16+: the
+wake word still starts the call, then the browser sends rolling-window audio
+transcripts to Basalt at a configurable fixed interval (0.6 s by default).
+Local agreement commits only words stable across adjacent windows; each tick
+is appended to a separate Basalt `turn` history, never the POM Chat. Basalt
+may reply with up to three new words or `<listen>`; a listen response cuts off
+queued speech. The call ends on Esc, a spoken farewell, or 20 seconds with no
+voice on either side. The feature is off by default and has its own model,
+interval, listen-probability threshold and word-budget settings. It requires a
+served Basalt engine and host SDK 16; older hosts show why it is unavailable.
+
 ## Layout
 
 | Path | What it is |
@@ -56,7 +67,7 @@ command to another plugin through the node's `host_api`.
 | `ui/src/screens/Overlay.tsx` | `shell.overlay`: the corner mark and card, only on a host older than SDK 14 |
 | `ui/src/screens/Waves.tsx` | the canvas waves that follow the voice |
 | `ui/src/screens/Main.tsx` | the settings screen |
-| `ui/src/voice/` | microphone and WAV (`audio.ts`), wake word (`wake.ts`), the loop (`listener.ts`), the phases (`assistant.ts`), speech (`speak.ts`), the screen/overlay channel (`channel.ts`) |
+| `ui/src/voice/` | microphone and WAV (`audio.ts`), wake word (`wake.ts`), the loop (`listener.ts`), phases (`assistant.ts`), full-duplex turn loop (`microturn.ts`) and local-agreement transcript (`stream.ts`), speech (`speak.ts`), screen/overlay channel (`channel.ts`) |
 | `ui/manifest.json` | `pom-plugin-ui/v1`: menu, routes, screens, i18n, docs, assets |
 | `ui/src/host/` | the only code that reads `__POM_HOST__` (SDK helpers, `ready()`) |
 | `ui/src/screens/` | one export per screen named in the manifest |
