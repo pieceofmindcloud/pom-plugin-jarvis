@@ -211,22 +211,60 @@ export function parts(text: string, max = 400, first = 160): string[] {
   return out;
 }
 
-/** Plays a WAV through an `<audio>`, the loudness read by an analyser when the page allows it. */
+/**
+ * The page's one audio context. A context made before the person touched the
+ * page starts suspended, and an `<audio>` routed through a suspended context
+ * plays in silence: the first click or key anywhere resumes it.
+ */
+let sharedContext: AudioContext | null = null;
+
+function audioContext(): AudioContext | null {
+  if (sharedContext) return sharedContext;
+  if (typeof AudioContext === "undefined") return null;
+  try {
+    sharedContext = new AudioContext();
+  } catch {
+    return null;
+  }
+  const unlock = () => {
+    void sharedContext?.resume().catch(() => {});
+    if (sharedContext?.state === "running") {
+      window.removeEventListener("pointerdown", unlock, true);
+      window.removeEventListener("keydown", unlock, true);
+    }
+  };
+  window.addEventListener("pointerdown", unlock, true);
+  window.addEventListener("keydown", unlock, true);
+  return sharedContext;
+}
+
+/** Makes the page's audio context early, so the first click or key already unlocks it. */
+export function prepareAudio() {
+  audioContext();
+}
+
+/**
+ * Plays a WAV through an `<audio>`. The loudness is read by an analyser only
+ * while the page's audio context runs; a suspended one would silence the
+ * voice, so then the `<audio>` plays on its own and the level is guessed.
+ */
 export function playWav(wav: Blob, onLevel: (level: number) => void): Speech {
   const url = URL.createObjectURL(wav);
   const audio = new Audio(url);
   let stopped = false;
   let frame = 0;
-  let context: AudioContext | null = null;
   let analyser: AnalyserNode | null = null;
-  try {
-    context = new AudioContext();
-    analyser = context.createAnalyser();
-    analyser.fftSize = 512;
-    context.createMediaElementSource(audio).connect(analyser);
-    analyser.connect(context.destination);
-  } catch {
-    analyser = null;
+  const context = audioContext();
+  if (context?.state === "suspended") void context.resume().catch(() => {});
+  if (context?.state === "running") {
+    try {
+      analyser = context.createAnalyser();
+      analyser.fftSize = 512;
+      context.createMediaElementSource(audio).connect(analyser);
+      analyser.connect(context.destination);
+    } catch {
+      analyser = null;
+    }
   }
   const samples = new Uint8Array(analyser?.fftSize ?? 0);
   const meter = () => {
@@ -246,7 +284,7 @@ export function playWav(wav: Blob, onLevel: (level: number) => void): Speech {
       cancelAnimationFrame(frame);
       onLevel(0);
       URL.revokeObjectURL(url);
-      void context?.close().catch(() => {});
+      analyser?.disconnect();
       resolve();
     };
     audio.onended = finish;
@@ -254,7 +292,14 @@ export function playWav(wav: Blob, onLevel: (level: number) => void): Speech {
     audio.onpause = () => {
       if (stopped || audio.ended) finish();
     };
-    audio.play().then(() => (frame = requestAnimationFrame(meter)), finish);
+    audio.play().then(
+      () => (frame = requestAnimationFrame(meter)),
+      (error: unknown) => {
+        // the browser refuses sound until the person touches the page
+        console.warn("jarvis: the browser did not let the voice play; click the page once to allow it", error);
+        finish();
+      },
+    );
   });
   return {
     done,

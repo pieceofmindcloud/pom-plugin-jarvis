@@ -29,7 +29,7 @@ import {
 } from "../host/runtime";
 import { Assistant, type Config, type Delivered } from "../voice/assistant";
 import { openChannel, type Phase } from "../voice/channel";
-import { say, spokenText } from "../voice/speak";
+import { prepareAudio, say, spokenText } from "../voice/speak";
 import type { Command } from "../voice/listener";
 
 const PAUSED_KEY = "pom-jarvis.paused";
@@ -166,6 +166,8 @@ async function checkModel() {
 
 function start() {
   if (!assistantSupported()) return;
+  // the voice needs the page's audio unlocked by a click or key before it speaks
+  prepareAudio();
   load();
   const timer = setInterval(() => {
     load();
