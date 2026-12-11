@@ -774,6 +774,11 @@ export class Assistant {
       this.echoTimer = null;
       this.listener?.setEcho(false);
     }, ECHO_TAIL_MS);
+    // Whatever it said, the person may answer: the conversation opens again
+    // for `follow_up_s`. A reply that came later (the Chat's answer after a
+    // plugin's event, a plugin's `jarvis.say`) used to find the window closed
+    // and the answer needed the wake word.
+    this.openConversation();
     this.refresh();
     this.idleSoon();
   }

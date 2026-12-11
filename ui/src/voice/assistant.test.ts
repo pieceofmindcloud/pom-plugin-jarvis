@@ -354,6 +354,24 @@ test("after a reply the conversation stays open, then closes", async () => {
   assistant.dispose();
 });
 
+test("something said after the window closed opens the conversation again", async () => {
+  const { assistant } = harness();
+  assistant.configure({ ...config, follow_up_s: 0.02 });
+  assistant.setActive(true);
+  await settle();
+  await assistant.handle(command);
+  await settle();
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  assert.equal(assistant.inConversation, false);
+  // a late reply (the Chat's answer after a plugin's event) is said
+  await assistant.say("as notícias de hoje");
+  await settle();
+  assert.equal(assistant.inConversation, true);
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  assert.equal(assistant.inConversation, false);
+  assistant.dispose();
+});
+
 test("a new command while it speaks ends the sentence and answers the new one", async () => {
   let finished = 0;
   let end: () => void = () => {};
