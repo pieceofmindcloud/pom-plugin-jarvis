@@ -32,6 +32,7 @@ import { openChannel, type Phase } from "../voice/channel";
 import { prepareAudio, say, spokenText } from "../voice/speak";
 import type { Command } from "../voice/listener";
 import { speechMessage } from "../voice/language";
+import { traceJarvis } from "../host/trace";
 
 const PAUSED_KEY = "pom-jarvis.paused";
 /** How often a delivery's outcome is asked, and for how long at most. */
@@ -62,6 +63,7 @@ function readPaused(): boolean {
 }
 
 async function deliver(command: Command, signal: AbortSignal): Promise<Delivered> {
+  traceJarvis("jarvis.deliver", `to ${command.target?.code || command.target?.kind || "the target"}: "${command.text}"`, { text: command.text, target: command.target ?? null });
   const sent = await rpc<{ id?: number; error?: string }>("deliver", { command });
   if (sent.error || !sent.id) return { state: "error", error: sent.error };
   const started = Date.now();
@@ -100,14 +102,25 @@ function update(change: Partial<EngineState>) {
 }
 
 const assistant: Assistant = new Assistant({
-  transcribe,
+  // every transcription goes to the trace: what it heard, wake word or not
+  transcribe: async (file, model, language) => {
+    const heard = await transcribe(file, model, language);
+    traceJarvis("jarvis.heard", `heard: "${heard.text}"`, { text: heard.text, language: heard.language, model });
+    return heard;
+  },
+  trace: traceJarvis,
   // The POM Chat itself (host 14): the open conversation, with its plugin
   // tools (`@harness` starts an agent) and events. An older POM answers
   // without the Chat screen and without tools (`chat.ask`).
-  ask: async (text, options) =>
-    hostVersion() >= 14
-      ? { text: await chatSend(text, options.system, options.onProgress, options.said, options.onTool), model: "", session: "" }
-      : chatAsk(text, options),
+  ask: async (text, options) => {
+    traceJarvis("jarvis.chat_send", `to the Chat: "${text}"${options.said ? ` (said: "${options.said}")` : ""}`, { text, said: options.said ?? null });
+    return hostVersion() >= 14
+      ? { text: await chatSend(text, options.system, options.onProgress, options.said, (name) => {
+          traceJarvis("jarvis.chat_tool", `the Chat called ${name} for "${text}"`, { text, tool: name });
+          options.onTool?.(name);
+        }), model: "", session: "" }
+      : chatAsk(text, options);
+  },
   microturnCall: llmTurnAvailability().available
     ? (request, signal) => llmTurn(request, signal)
     : undefined,

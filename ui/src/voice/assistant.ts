@@ -98,6 +98,8 @@ export type AssistantDeps = {
    * announce them. Without it the model announces each call in text.
    */
   toolSteps?: boolean;
+  /** The POM event trace (`host/trace.ts`): what it heard and what it ran. */
+  trace?: (kind: string, summary: string, payload?: Record<string, unknown>) => void;
 };
 
 /** How long an error stays on screen. */
@@ -499,6 +501,12 @@ export class Assistant {
     if (this.playingCue) this.speech?.stop();
     else this.speech?.finish?.();
     this.commands.push(command);
+    this.deps.trace?.("jarvis.command", `command: "${command.text}" (${this.commands.length} queued, ${this.working ? "busy" : "free"})`, {
+      text: command.text,
+      wake_word: command.wake_word,
+      queued: this.commands.length,
+      working: this.working,
+    });
     this.show(command.text);
     this.refresh();
     await this.work();
@@ -535,6 +543,20 @@ export class Assistant {
           };
           const routine = matchRoutine(command.text, config.routines ?? [], config.sensitivity);
           const named = routine ? [] : findRoutines(command.text, config.routines ?? [], config.sensitivity);
+          this.deps.trace?.(
+            "jarvis.understood",
+            routine
+              ? `routine "${routine.routine.name || routine.routine.phrases[0]}" (rest: "${routine.rest}")`
+              : named.length > 0
+                ? `${named.length} routines: ${named.map((r) => r.name || r.phrases[0]).join(", ")}`
+                : `to ${config.target.kind === "chat" ? "the Chat" : config.target.code || config.target.kind}`,
+            {
+              text: command.text,
+              routine: routine ? routine.routine.name || routine.routine.phrases[0] : null,
+              routines: named.map((r) => r.name || r.phrases[0]),
+              target: config.target,
+            },
+          );
           if (routine) {
             reply = await this.runRoutine(routine.routine, routine.rest, command, abort.signal, { shown: false });
           } else if (named.length > 0) {
@@ -583,7 +605,9 @@ export class Assistant {
             if (rest) this.replies.push(rest);
             void this.speakQueue();
           }
+          this.deps.trace?.("jarvis.reply", `reply to "${command.text}": ${reply.slice(0, 300)}`, { text: command.text, reply });
         } catch (error) {
+          this.deps.trace?.("jarvis.error", `"${command.text}": ${error instanceof Error ? error.message : String(error)}`, { text: command.text });
           if (generation !== this.generation) return;
           this.fail(error instanceof Error ? error.message : String(error));
         } finally {
@@ -613,6 +637,11 @@ export class Assistant {
     for (const step of routine.steps) {
       const text = stepText(step, rest);
       if (!text) continue;
+      this.deps.trace?.("jarvis.routine_step", `${routine.name || routine.phrases[0]} -> ${step.target.kind === "chat" ? "Chat" : step.target.code || step.target.kind}: "${text}"`, {
+        routine: routine.name || routine.phrases[0],
+        target: step.target,
+        text,
+      });
       if (step.target.kind === "chat") {
         // the routines run together: the first request to leave carries what was said
         const shown = said.shown;
