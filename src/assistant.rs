@@ -507,20 +507,7 @@ impl Overview {
         let plugins = host_call(api, "GET", "/plugins", None).unwrap_or(Value::Null);
         let tools = host_call(api, "GET", "/tools", None).unwrap_or(Value::Null);
         let mut counters = Vec::new();
-        for group in tools["groups"].as_array().into_iter().flatten() {
-            let code = group["code"].as_str().unwrap_or_default();
-            if code.is_empty() || code == crate::PLUGIN_CODE {
-                continue;
-            }
-            let names: Vec<&str> = group["tools"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|t| t["name"].as_str())
-                .collect();
-            let Some(tool) = COUNTED.iter().find(|wanted| names.contains(wanted)) else {
-                continue;
-            };
+        for (code, tool) in counted_tools(&plugins, &tools) {
             let what = tool.trim_start_matches("list_");
             let reply = host_call(
                 api,
@@ -543,6 +530,38 @@ impl Overview {
             .count();
         json!({"counters": counters, "plugins": installed, "running": running, "at": now_seconds()})
     }
+}
+
+/// The `(plugin, list tool)` pairs the home screen counts: each plugin with a
+/// `COUNTED` tool that is **running**. A tool call opens a stopped on-demand
+/// plugin (and one the operator closed), so a plugin that is not running is
+/// never asked: the counters must not reopen what the operator closed. With
+/// no plugin list, nothing is asked.
+fn counted_tools(plugins: &Value, tools: &Value) -> Vec<(String, &'static str)> {
+    let running: Vec<&str> = plugins["plugins"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|p| p["running"] == true)
+        .filter_map(|p| p["code"].as_str())
+        .collect();
+    let mut pairs = Vec::new();
+    for group in tools["groups"].as_array().into_iter().flatten() {
+        let code = group["code"].as_str().unwrap_or_default();
+        if code.is_empty() || code == crate::PLUGIN_CODE || !running.contains(&code) {
+            continue;
+        }
+        let names: Vec<&str> = group["tools"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|t| t["name"].as_str())
+            .collect();
+        if let Some(tool) = COUNTED.iter().find(|wanted| names.contains(wanted)) {
+            pairs.push((code.to_owned(), *tool));
+        }
+    }
+    pairs
 }
 
 fn now_seconds() -> u64 {
@@ -712,6 +731,29 @@ mod tests {
             body["arguments"],
             json!({"kind": "pi", "task": "Verifique os builds"})
         );
+    }
+
+    #[test]
+    fn the_counters_never_open_a_stopped_plugin() {
+        let plugins = json!({"plugins": [
+            {"code": "harness", "running": true},
+            {"code": "deepseek_harness", "running": false},
+            {"code": "openmausbot", "running": true}
+        ]});
+        let tools = json!({"groups": [
+            {"code": "harness", "tools": [{"name": "start_agent"}, {"name": "list_agents"}]},
+            {"code": "deepseek_harness", "tools": [{"name": "list_agents"}]},
+            {"code": "openmausbot", "tools": [{"name": "list_sessions"}, {"name": "list_bots"}]},
+            {"code": "jarvis", "tools": [{"name": "list_agents"}]}
+        ]});
+        assert_eq!(
+            counted_tools(&plugins, &tools),
+            vec![
+                ("harness".to_owned(), "list_agents"),
+                ("openmausbot".to_owned(), "list_bots")
+            ]
+        );
+        assert!(counted_tools(&Value::Null, &tools).is_empty());
     }
 
     #[test]

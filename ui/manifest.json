@@ -2,6 +2,7 @@
   "schema": "pom-plugin-ui/v1",
   "plugin_code": "jarvis",
   "lifecycle": "resident",
+  "surface": "service",
   "icon_image": "ui/icon.png",
   "description": {
     "en": "Voice assistant: say the wake word on any screen, it listens, asks the Chat or the Harness and answers aloud.",

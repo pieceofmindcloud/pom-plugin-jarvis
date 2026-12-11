@@ -4,7 +4,9 @@
  * a rim of light, inside flat rings - a bright thin ring, a segmented band, a
  * scale of ticks and an outer glass ring with markers and flares - all lifted
  * by a bloom pass. The phase sets its colour, brightness and speed; while it
- * listens or speaks the voice's level swells it. It draws only while on
+ * listens or speaks the voice's level swells it, and while the person talks
+ * the sphere spins up to twenty times faster and throws rays of light out to
+ * the rings, as if it were already thinking. It draws only while on
  * screen and the tab is visible; under reduced motion it holds one still
  * frame per phase. Without WebGL it falls back to the 2D `MiniOrb`.
  *
@@ -44,13 +46,17 @@ import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js"
 import type { Phase } from "../voice/channel";
 import { MiniOrb } from "./MiniOrb";
 import {
+  BOLT_SEGMENTS,
+  BoltField,
+  boltRate,
   followsLevel,
+  MAX_BOLTS,
   nearestPairs,
   PHASE_COLOUR,
   PHASE_INTENSITY,
-  PHASE_SPIN,
   prefersReducedMotion,
   spherePoints,
+  spinRate,
 } from "./orbStyle";
 
 type Props = { phase: Phase; level: () => number; className?: string };
@@ -315,6 +321,25 @@ export function Orb({ phase, level, className }: Props) {
       if (object instanceof Mesh || object instanceof LineSegments) disposables.push(object.geometry);
     });
 
+    // ── the rays it throws while the person talks, in front of the rings ──
+    const boltField = new BoltField(1.62);
+    const boltCapacity = MAX_BOLTS * (BOLT_SEGMENTS - 1) * 2;
+    const boltPositions = new Float32Array(boltCapacity * 3);
+    const boltColours = new Float32Array(boltCapacity * 3);
+    const boltGeometry = keep(new BufferGeometry());
+    boltGeometry.setAttribute("position", new BufferAttribute(boltPositions, 3));
+    boltGeometry.setAttribute("color", new BufferAttribute(boltColours, 3));
+    boltGeometry.setDrawRange(0, 0);
+    const boltLines = new LineSegments(
+      boltGeometry,
+      keep(new LineBasicMaterial({ vertexColors: true, ...additive })),
+    );
+    boltLines.position.z = 0.6;
+    boltLines.frustumCulled = false;
+    scene.add(boltLines);
+    const hot = new Color(1, 0.92, 0.8);
+    const boltColour = new Color();
+
     // ── bloom ─────────────────────────────────────────────────────────────
     const composer = new EffectComposer(renderer);
     composer.addPass(new RenderPass(scene, camera));
@@ -361,7 +386,21 @@ export function Orb({ phase, level, className }: Props) {
       uniforms.uTime.value = elapsed;
       uniforms.uIntensity.value = intensity;
       uniforms.uPulse.value = current === "thinking" ? 1 : swell;
-      sphere.rotation.y += reduced ? 0 : PHASE_SPIN[current] * dt;
+      sphere.rotation.y += reduced ? 0 : spinRate(current, swell) * dt;
+      boltField.step(reduced ? 0 : dt, reduced ? 0 : boltRate(current, swell));
+      const rays = boltField.segments();
+      const scaleNow = 1 + swell * 0.07;
+      let vertex = 0;
+      for (const [x1, y1, x2, y2, light] of rays) {
+        if (vertex + 2 > boltCapacity) break;
+        boltColour.copy(colour).lerp(hot, 0.55).multiplyScalar(light * 1.6);
+        boltPositions.set([x1 * scaleNow, y1 * scaleNow, 0, x2 * scaleNow, y2 * scaleNow, 0], vertex * 3);
+        boltColours.set([boltColour.r, boltColour.g, boltColour.b, boltColour.r, boltColour.g, boltColour.b], vertex * 3);
+        vertex += 2;
+      }
+      boltGeometry.setDrawRange(0, vertex);
+      boltGeometry.attributes.position.needsUpdate = true;
+      boltGeometry.attributes.color.needsUpdate = true;
       sphere.rotation.x = 0.35 + Math.sin(elapsed * 0.25) * 0.08;
       sphere.scale.setScalar(1 + swell * 0.07);
       core.scale.setScalar(1.9 + swell * 0.6 + (current === "thinking" ? Math.sin(elapsed * 2.4) * 0.12 : 0));

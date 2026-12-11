@@ -4,18 +4,22 @@
  * the WebGL orb where there is no WebGL. The same look as `Orb.tsx` - a
  * turning sphere of glowing points joined by lines, a hot core, and with
  * `rings` a bright ring and a segmented band - without Three.js, so the shell
- * slots stay light. Under reduced motion it holds one still frame per phase.
+ * slots stay light. While the person talks it spins up to twenty times
+ * faster and throws rays of light. Under reduced motion it holds one still
+ * frame per phase.
  */
 import { useEffect, useRef } from "react";
 import type { Phase } from "../voice/channel";
 import {
+  BoltField,
+  boltRate,
   followsLevel,
   nearestPairs,
   PHASE_COLOUR,
   PHASE_INTENSITY,
-  PHASE_SPIN,
   prefersReducedMotion,
   spherePoints,
+  spinRate,
 } from "./orbStyle";
 
 type Props = { phase: Phase; level: () => number; className?: string; rings?: boolean };
@@ -37,6 +41,8 @@ export function MiniOrb({ phase, level, className, rings = false }: Props) {
     const reduced = prefersReducedMotion();
     const projected = new Float32Array(POINTS * 3);
     let angle = 0.6;
+    // the sphere is 0.78 of the half-size without rings, 0.56 with them
+    const bolts = new BoltField(rings ? 1.45 : 1.26);
     let swell = 0;
     let colour = [...PHASE_COLOUR[phaseRef.current]];
     let last = performance.now();
@@ -63,7 +69,8 @@ export function MiniOrb({ phase, level, className, rings = false }: Props) {
       colour = reduced ? [...goal] : colour.map((c, i) => c + (goal[i] - c) * 0.1);
       const [r, g, b] = colour.map(Math.round);
       const intensity = PHASE_INTENSITY[current] + swell * 0.6;
-      angle += reduced ? 0 : PHASE_SPIN[current] * 1.6 * dt;
+      angle += reduced ? 0 : spinRate(current, swell) * 1.6 * dt;
+      bolts.step(reduced ? 0 : dt, reduced ? 0 : boltRate(current, swell));
 
       const cx = width / 2;
       const cy = height / 2;
@@ -122,6 +129,24 @@ export function MiniOrb({ phase, level, className, rings = false }: Props) {
       context.beginPath();
       context.arc(cx, cy, radius * 1.02, 0, Math.PI * 2);
       context.stroke();
+
+      // the rays the sphere throws while the person talks
+      const rays = bolts.segments();
+      if (rays.length) {
+        context.lineCap = "round";
+        for (const [x1, y1, x2, y2, light] of rays) {
+          const a = light * intensity;
+          context.strokeStyle = `rgba(${r}, ${g}, ${b}, ${0.45 * a})`;
+          context.lineWidth = 2.2;
+          context.beginPath();
+          context.moveTo(cx + x1 * radius, cy - y1 * radius);
+          context.lineTo(cx + x2 * radius, cy - y2 * radius);
+          context.stroke();
+          context.strokeStyle = `rgba(255, 240, 220, ${0.85 * a})`;
+          context.lineWidth = 0.8;
+          context.stroke();
+        }
+      }
 
       if (rings) {
         context.shadowColor = `rgba(${r}, ${g}, ${b}, 0.9)`;
