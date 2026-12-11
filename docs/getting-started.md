@@ -25,6 +25,11 @@ short pause. A small badge appears at the right of the dock, with a glowing orb
 that follows your voice; it thinks, and then it speaks a short answer. Click the
 badge or press **Esc** to stop it.
 
+On the Jarvis screen you can also click the orb instead of saying the wake
+word: it starts listening at once, with no greeting, and if it was thinking or
+speaking it stops and listens to you. While you talk, the orb spins much faster
+and throws small rays of light.
+
 With spoken replies on, saying just the wake word gets a short greeting.
 You can start speaking without waiting for it to finish. If a request takes
 more than a moment to answer, Jarvis may say something like “Just a moment.”

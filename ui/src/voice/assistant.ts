@@ -734,6 +734,28 @@ export class Assistant {
     this.idleSoon();
   }
 
+  /**
+   * Starts listening for a command now, without the wake word (a click on the
+   * orb): what is under way (a reply being thought or said) stops first, and
+   * the command is recorded as after a bare wake word, with no greeting - the
+   * person is already looking at it. With the micro-turn call on, the call
+   * starts. `false` when it cannot listen (off, paused, no model).
+   */
+  listenNow(): boolean {
+    const config = this.config;
+    if (!this.listener || !config) return false;
+    if (this.recording) return true;
+    if (this.speaking || this.working || this.transcribing > 0 || this.microturn || this.playingCue || this.error) {
+      this.cancel();
+    }
+    if (config.microturn_enabled && this.deps.microturnCall) {
+      this.startMicroturn("");
+      this.refresh();
+      return true;
+    }
+    return this.listener.listenNow(config.wake_words[0] ?? "");
+  }
+
   /** Stops what is under way (the request, the voice, the recording) and ends the conversation. */
   cancel() {
     this.generation += 1;

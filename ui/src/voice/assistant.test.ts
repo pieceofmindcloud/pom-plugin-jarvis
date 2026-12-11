@@ -634,3 +634,53 @@ test("routines named together send what was said once, each request for the Chat
   ]);
   assistant.dispose();
 });
+
+test("a click listens without the wake word, and cuts a reply short", async () => {
+  let transcript = "";
+  const asked: string[] = [];
+  let stopped = 0;
+  let finish: () => void = () => {};
+  const { assistant, mic, spoken } = harness({
+    transcribe: async () => ({ text: transcript, language: "pt", duration: 1 }),
+    ask: async (text) => {
+      asked.push(text);
+      return { text: "Uma resposta longa.", model: "", session: "" };
+    },
+    speak: (text) => {
+      spoken.push(text);
+      return { done: new Promise<void>((resolve) => (finish = resolve)), stop: () => ((stopped += 1), finish()) };
+    },
+  });
+  const talk = async (text: string) => {
+    transcript = text;
+    for (let i = 0; i < 5; i += 1) mic()?.(new Float32Array(4096).fill(0.5));
+    await settle();
+  };
+  const quiet = async () => {
+    for (let i = 0; i < 6; i += 1) mic()?.(new Float32Array(4096));
+    await settle();
+  };
+  try {
+    assert.equal(assistant.listenNow(), false, "no microphone yet");
+    assistant.configure({ ...config, follow_up_s: 0, silence_ms: 300 });
+    assistant.setActive(true);
+    await settle();
+    assert.equal(assistant.listenNow(), true);
+    assert.equal(assistant.current, "listening");
+    await talk("que horas são");
+    await quiet();
+    assert.deepEqual(asked, ["que horas são"], "no wake word needed after the click");
+    assert.deepEqual(spoken, ["Uma resposta longa."], "no greeting after a click");
+    assert.equal(assistant.current, "speaking");
+    // a click while it speaks stops the voice and listens
+    assert.equal(assistant.listenNow(), true);
+    assert.equal(stopped, 1);
+    assert.equal(assistant.current, "listening");
+    await talk("e amanhã");
+    await quiet();
+    assert.deepEqual(asked, ["que horas são", "e amanhã"]);
+  } finally {
+    finish();
+    assistant.dispose();
+  }
+});

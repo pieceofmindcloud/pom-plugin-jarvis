@@ -361,7 +361,16 @@ export function Main() {
 
       {/* ── the orb and the greeting ──────────────────────────────────── */}
       <section className="pb-hero">
-        <Orb phase={phase} level={readHeard} className="pb-orb" />
+        {/* a click listens now, without the wake word: the leading tab acts */}
+        <button
+          type="button"
+          className="pb-orb pb-orb-button"
+          onClick={() => channel.current?.post({ type: "listen" })}
+          title={t("home.listenNow")}
+          aria-label={t("home.listenNow")}
+        >
+          <Orb phase={phase} level={readHeard} className="pb-orb-fill" />
+        </button>
         <div className="pb-hello">
           <p className="pb-hello-1">{greeting(t)}</p>
           <p className="pb-hello-2">{t("home.help")}</p>

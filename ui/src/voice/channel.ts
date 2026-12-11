@@ -13,7 +13,9 @@ export type ChannelMessage =
   /** The voice's level, 0..1, while it listens or speaks (for the home screen's orb). */
   | { type: "level"; value: number }
   | { type: "phase?" }
-  | { type: "say"; text: string };
+  | { type: "say"; text: string }
+  /** Start listening now, without the wake word (a click on the orb); the leading tab acts. */
+  | { type: "listen" };
 
 const NAME = "pom-jarvis";
 

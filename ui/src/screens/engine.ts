@@ -184,6 +184,7 @@ function start() {
     else if (message.type === "enrolling") update({ enrolling: message.active });
     else if (message.type === "phase?") channel?.post({ type: "phase", phase: state.phase, detail: state.detail });
     else if (message.type === "say" && state.leading) void assistant.say(message.text);
+    else if (message.type === "listen") listen();
   });
   // The Chat answered an event of a conversation Jarvis spoke in (an agent finished).
   const stopReplies = onChatReply((reply) => {
@@ -238,6 +239,18 @@ export function useEngine(t: Translate, locale: string): EngineState {
 /** The loudness the waves follow: the microphone while listening, the voice while speaking. */
 export function readLevel(): number {
   return level;
+}
+
+/**
+ * Starts listening now, without the wake word (a click on the orb). Only the
+ * leading tab listens: another document asks over the channel instead
+ * (`{type: "listen"}`), which this one also obeys when it leads.
+ */
+export function listen(): boolean {
+  if (!state.leading || state.paused || state.enrolling || !state.modelReady) return false;
+  // the click is a user gesture: the voice may play after it
+  prepareAudio();
+  return assistant.listenNow();
 }
 
 export function cancel() {

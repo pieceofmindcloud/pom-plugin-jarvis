@@ -157,6 +157,29 @@ export class VoiceListener {
     if (!paused && this.mic && this.state !== "listening") this.set("listening");
   }
 
+  /**
+   * Records a command now, as if `word` had just been heard (a click on the
+   * orb): the same state a wake word match leaves, with nothing said after
+   * it yet. `false` without a microphone.
+   */
+  listenNow(word: string): boolean {
+    if (!this.mic || this.microturn) return false;
+    if (this.state === "heard" || this.state === "recording") return true;
+    this.paused = false;
+    this.heardWord = word;
+    this.prefix = "";
+    this.command = [];
+    this.recordedFor = 0;
+    this.quietFor = 0;
+    this.voicedFor = 0;
+    this.onsetFor = 0;
+    this.ring = [];
+    this.sinceCheck = 0;
+    this.spokeSinceCheck = false;
+    this.set("heard", word);
+    return true;
+  }
+
   /** Back to waiting for the wake word, dropping a command being recorded. */
   cancel() {
     this.command = [];
