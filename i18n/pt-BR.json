@@ -74,7 +74,7 @@
   "say.microturnNoModel": "A chamada em duplex foi encerrada porque o Pom não está servindo um modelo. Inicie um modelo no Pom e tente novamente.",
   "say.microturnUnsupported": "A chamada em duplex foi encerrada porque o engine do modelo atual não oferece suporte a microturnos. Troque o modelo servido pelo Pom por um cujo engine ofereça suporte a turnos e tente novamente.",
   "microturn.enabled": "Ativar chamadas experimentais em duplex",
-  "microturn.privacy": "O áudio é transcrito pelo modelo de áudio configurado. Os microturnos são enviados ao modelo servido pelo POM no momento; não são adicionados ao Chat do POM.",
+  "microturn.privacy": "O áudio é transcrito pelo modelo de áudio configurado. Os microturnos são enviados ao modelo servido pelo POM no momento; não são adicionados ao Chat do POM. Uma frase completa, depois de uma pausa, vira um comando: segue para as rotinas ou para o Chat, como depois da palavra de ativação.",
   "microturn.reason.llmUnavailable": "Este host POM não oferece a chamada de turno de LLM. Atualize o POM para ativar chamadas experimentais em duplex.",
   "microturn.reason.needsHost16": "Chamadas em duplex precisam do SDK 16 ou mais recente do host POM. Esta opção está desativada neste host.",
   "microturn.subtitle": "Experimental: transcrição contínua em intervalos fixos e respostas curtas do modelo servido pelo POM no momento, sem enviar os turnos ao Chat.",

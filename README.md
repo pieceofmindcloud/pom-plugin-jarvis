@@ -47,7 +47,10 @@ transcripts to POM's model-agnostic LLM turn API at a configurable fixed
 interval (0.6 s by default). It uses whichever model POM is serving at that
 moment, regardless of engine. Local agreement commits only words stable across
 adjacent windows; each tick is appended to a separate turn history, never the
-POM Chat. The serving engine must support LLM turns. The model may reply with
+POM Chat. A whole sentence, once the person pauses for the command silence,
+is a command as after the wake word: it goes to the routines or the target
+(the Chat), and the call adds nothing while that answer is pending or spoken.
+The `<no voice>` marker is never shown. The serving engine must support LLM turns. The model may reply with
 up to three new words or `<listen>`; a listen response cuts off queued speech.
 The call ends on Esc, a spoken farewell, or 20 seconds with no voice on either
 side. The feature is off by default and has interval, listen-probability

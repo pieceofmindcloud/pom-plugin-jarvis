@@ -74,7 +74,7 @@
   "say.microturnNoModel": "The full-duplex call ended because Pom is not serving a model. Start a model in Pom and try again.",
   "say.microturnUnsupported": "The full-duplex call ended because the current model's engine does not support micro-turns. Change the model served by Pom to one whose engine supports turns, then try again.",
   "microturn.enabled": "Enable experimental full-duplex calls",
-  "microturn.privacy": "Audio is transcribed through the configured network audio model. Micro-turns are sent to the model currently served by POM; they are not added to the POM Chat.",
+  "microturn.privacy": "Audio is transcribed through the configured network audio model. Micro-turns are sent to the model currently served by POM; they are not added to the POM Chat. A whole sentence, after a pause, is a command: it goes to the routines or the Chat, as after the wake word.",
   "microturn.reason.llmUnavailable": "This POM host does not provide the LLM turn call. Update POM to enable experimental full-duplex calls.",
   "microturn.reason.needsHost16": "Full-duplex calls require POM host SDK 16 or newer. This setting is disabled on this host.",
   "microturn.subtitle": "Experimental: fixed-interval streaming transcription and short replies from the model currently served by POM, without sending turns to the Chat.",

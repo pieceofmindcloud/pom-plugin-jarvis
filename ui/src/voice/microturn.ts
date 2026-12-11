@@ -2,6 +2,12 @@
  * Experimental, append-only micro-turn conversation. The microphone owner
  * supplies frames; this module samples a rolling window and serializes both
  * transcription and model-agnostic LLM turn requests so a slow tick is never queued.
+ *
+ * The person's sentence is gathered from the stable words; after a pause of
+ * `commandSilenceSeconds` it goes to `onUtterance`, the assistant's normal
+ * command path (routines, then the Chat), and the call keeps quiet while
+ * `busy` says that command is under way, so the two never talk over each
+ * other. `<no voice>` is the model's silence marker, never shown.
  */
 import { concat, encodeWav, SAMPLE_RATE } from "./audio";
 import { isHallucination } from "./listener";
@@ -48,6 +54,8 @@ export type MicroturnOptions = {
   sessionId: string;
   initialText?: string;
   maxSilenceSeconds?: number;
+  /** The pause that ends the person's sentence and hands it to `onUtterance`. */
+  commandSilenceSeconds?: number;
 };
 
 export type MicroturnDeps = {
@@ -62,6 +70,10 @@ export type MicroturnDeps = {
   onEnd: (reason: "cancelled" | "goodbye" | "silence" | "error") => void;
   onLevel: (level: number) => void;
   isEcho?: (text: string) => boolean;
+  /** A whole sentence the person said, after a pause: a command for the assistant. */
+  onUtterance?: (text: string) => void;
+  /** A command of the person is being answered: the call adds nothing meanwhile. */
+  busy?: () => boolean;
 };
 
 export function microturnSystemPrompt(language: string, tickSeconds: number, maxWords: number): string {
@@ -139,6 +151,8 @@ export class MicroturnSession {
   private status: MicroturnStatus = "listening";
   private lastShown = "";
   private spoken: Array<{ text: string; at: number }> = [];
+  /** The stable words of the sentence the person is saying. */
+  private utterance: string[] = [];
 
   constructor(private options: MicroturnOptions, private deps: MicroturnDeps) {}
 
@@ -171,6 +185,7 @@ export class MicroturnSession {
     if (this.options.initialText?.trim()) {
       this.agreement.seed(this.options.initialText, true);
       this.queueInput(this.options.initialText);
+      this.utterance.push(cleanForPrompt(this.options.initialText));
       this.deps.onTranscript(this.options.initialText);
     }
     this.setStatus("listening");
@@ -198,7 +213,8 @@ export class MicroturnSession {
     const sliceHadVoice = this.tickHasVoice;
     this.tickHasVoice = false;
     const tickSeconds = Math.min(3, Math.max(0.2, this.options.tickSeconds || 0.6));
-    if (sliceHadVoice) this.silenceSeconds = 0;
+    // while a command is answered the call waits for it, silence included
+    if (sliceHadVoice || this.deps.busy?.()) this.silenceSeconds = 0;
     else this.silenceSeconds += tickSeconds;
 
     // Keep transcribing the overlapping tail for local agreement, even when
@@ -206,7 +222,7 @@ export class MicroturnSession {
     if (!this.ringVoice.some(Boolean)) {
       this.agreement.accept("");
       this.queueInput(NO_VOICE);
-      this.deps.onTranscript(NO_VOICE);
+      this.flushUtterance(tickSeconds);
       if (this.silenceSeconds >= (this.options.maxSilenceSeconds ?? NO_VOICE_END_SECONDS) && !this.isTalking()) {
         this.finish("silence");
         return;
@@ -231,11 +247,15 @@ export class MicroturnSession {
       if (ignored) this.agreement.accept("");
       const fragment = stable || NO_VOICE;
       this.queueInput(fragment);
-      this.deps.onTranscript(fragment);
       if (stable && isGoodbye(stable)) {
         this.finish("goodbye");
         return;
       }
+      if (stable) {
+        this.utterance.push(stable);
+        this.deps.onTranscript(this.utterance.join(" "));
+      }
+      this.flushUtterance(tickSeconds);
       if (this.silenceSeconds >= (this.options.maxSilenceSeconds ?? NO_VOICE_END_SECONDS) && !this.isTalking()) {
         this.finish("silence");
         return;
@@ -249,6 +269,24 @@ export class MicroturnSession {
     if (this.active) await this.runTurn();
   }
 
+  /**
+   * After the pause that ends a sentence, the sentence goes to the assistant
+   * as a command. Two ticks at least: the rolling window's last words are
+   * stable only once two transcriptions agree on them.
+   */
+  private flushUtterance(tickSeconds: number): void {
+    if (!this.deps.onUtterance) return;
+    const pause = Math.max(this.options.commandSilenceSeconds ?? 1.2, tickSeconds * 2);
+    if (this.utterance.length === 0 || this.silenceSeconds < pause) return;
+    const text = this.utterance.join(" ").trim();
+    this.utterance = [];
+    if (!text || isHallucination(text)) return;
+    // the call itself does not answer the command: the assistant does
+    this.pending = [];
+    this.stopSpeech();
+    this.deps.onUtterance?.(text);
+  }
+
   private queueInput(text: string): void {
     const clean = cleanForPrompt(text) || NO_VOICE;
     if (clean === NO_VOICE && this.pending.at(-1) === NO_VOICE) return;
@@ -257,6 +295,11 @@ export class MicroturnSession {
 
   private async runTurn(): Promise<void> {
     if (!this.active || this.turnInFlight || this.pending.length === 0) return;
+    if (this.deps.busy?.()) {
+      // a command is being answered: what was heard meanwhile is not a turn
+      this.pending = [];
+      return;
+    }
     const content = this.pending.splice(0).join(" ").replace(/(?:<no voice>\s*){2,}/g, `${NO_VOICE} `).trim();
     this.messages.push({ role: "user", content: content || NO_VOICE });
     this.turnInFlight = true;
@@ -380,6 +423,7 @@ export class MicroturnSession {
     this.ringSamples = 0;
     this.tickHasVoice = false;
     this.pending = [];
+    this.utterance = [];
     this.deps.onEnd(reason);
   }
 

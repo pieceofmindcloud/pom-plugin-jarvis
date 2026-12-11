@@ -35,6 +35,9 @@ You can start speaking without waiting for it to finish. If a request takes
 more than a moment to answer, Jarvis may say something like “Just a moment.”
 It varies both kinds of phrases and skips the waiting phrase for fast replies.
 These cues are for standard voice mode, not experimental duplex calls.
+In a duplex call, a whole request ("veja as últimas notícias") still reaches
+your routines or the Chat once you pause, and the call stays quiet while the
+answer comes.
 
 It is a conversation: after it answers you can go on talking without the
 wake word, for the seconds set in **Conversation**. You can also speak while

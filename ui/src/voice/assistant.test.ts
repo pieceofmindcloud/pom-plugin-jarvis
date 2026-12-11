@@ -684,3 +684,31 @@ test("a click listens without the wake word, and cuts a reply short", async () =
     assistant.dispose();
   }
 });
+
+test("a sentence said during the duplex call is a command: it reaches the Chat after a pause", async () => {
+  const asked: string[] = [];
+  let transcriptions = 0;
+  const { assistant, mic, spoken } = harness({
+    transcribe: async () => {
+      transcriptions += 1;
+      return { text: transcriptions === 1 ? "Jarvis, veja as últimas notícias" : "", language: "pt", duration: 1 };
+    },
+    ask: async (text) => {
+      asked.push(text);
+      return { text: "Aqui estão as notícias.", model: "", session: "" };
+    },
+    microturnCall: async () => ({ text: "<listen>", listen: true }),
+  });
+  assistant.configure({ ...config, microturn_enabled: true, microturn_tick_s: 0.2, silence_ms: 400 });
+  assistant.setActive(true);
+  await settle();
+  try {
+    for (let i = 0; i < 5; i += 1) mic()?.(new Float32Array(4096).fill(0.5));
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    assert.deepEqual(asked, ["veja as últimas notícias"]);
+    assert.ok(spoken.includes("Aqui estão as notícias."), "the Chat's answer is said");
+  } finally {
+    assistant.cancel();
+    assistant.dispose();
+  }
+});

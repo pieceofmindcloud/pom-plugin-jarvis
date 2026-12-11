@@ -315,7 +315,8 @@ export class Assistant {
     if (this.error) {
       phase = "error";
       detail = this.error;
-    } else if (this.microturn?.running) {
+    } else if (this.microturn?.running && !this.speaking && !this.working) {
+      // a command of the call being answered shows as thinking or speaking below
       phase = this.microturn.currentStatus;
       detail = this.deps.t(`overlay.${phase === "listening" ? "listening" : phase === "thinking" ? "thinking" : "speaking"}`);
     } else if (this.speaking) {
@@ -402,6 +403,7 @@ export class Assistant {
       maxWords: config.microturn_max_words,
       sessionId: `jarvis-${callId}`,
       initialText,
+      commandSilenceSeconds: config.silence_ms / 1000,
     }, {
       transcribe: this.deps.transcribe,
       call: this.deps.microturnCall,
@@ -416,6 +418,19 @@ export class Assistant {
       onTranscript: (text) => this.show(text),
       onLevel: (level) => this.deps.onLevel(level),
       isEcho: (text) => isEcho(text, [...this.recentlySaid(), ...session.recentlySpoken()]),
+      // A sentence said during the call is a command, as after the wake word:
+      // routines first, else the target (the Chat). The call keeps quiet meanwhile.
+      onUtterance: (text) => {
+        if (this.microturn !== session) return;
+        void this.handle({
+          text,
+          wake_word: this.config?.wake_words[0] ?? "",
+          language: this.config?.language ?? "",
+          duration: 0,
+          at: new Date().toISOString(),
+        });
+      },
+      busy: () => this.working || this.speaking || this.commands.length > 0 || this.replies.length > 0,
       onError: (error) => {
         const kind = turnErrorKind(error.message);
         const message = kind === "noModel"

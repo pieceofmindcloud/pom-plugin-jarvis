@@ -164,3 +164,39 @@ test("only one transcription runs at once; overlapping ticks are dropped rather 
   await settle();
   session.stop();
 });
+
+test("a sentence said during the call goes to the assistant after a pause, and the call keeps quiet while it answers", async () => {
+  const utterances: string[] = [];
+  let busy = false;
+  const requests: TurnRequest[] = [];
+  const { session, transcripts } = sessionHarness({
+    transcribe: async () => transcript("veja as últimas notícias"),
+    call: async (request) => {
+      requests.push(request);
+      return { text: "<listen>", listen: true };
+    },
+    onUtterance: (text) => {
+      utterances.push(text);
+      busy = true;
+    },
+    busy: () => busy,
+  }, { initialText: "", commandSilenceSeconds: 1.2 });
+  session.start();
+  session.frame(new Float32Array(4096).fill(0.1), true);
+  await session.tick(); // first hypothesis: nothing stable yet
+  session.frame(new Float32Array(4096).fill(0.1), true);
+  await session.tick(); // the same words twice: stable
+  assert.deepEqual(utterances, [], "no command while the person may still be talking");
+  await session.tick(); // 0.6 s quiet
+  assert.deepEqual(utterances, []);
+  await session.tick(); // 1.2 s quiet: the sentence ends
+  assert.deepEqual(utterances, ["veja as últimas notícias"]);
+  assert.ok(transcripts.includes("veja as últimas notícias"));
+  assert.ok(!transcripts.includes(NO_VOICE), "the silence marker is never shown");
+
+  const before = requests.length;
+  await session.tick();
+  await session.tick();
+  assert.equal(requests.length, before, "no micro-turn while the command is answered");
+  session.stop();
+});
