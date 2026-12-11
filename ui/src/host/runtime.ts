@@ -264,6 +264,18 @@ export function rpc<T>(op: string, params?: unknown): Promise<T> {
   return api.rpc<T>(op, params);
 }
 
+/**
+ * GET of one of the node's own routes (`/api/ui/...`) through the panel's
+ * API client, which carries the panel's credentials (the connection key
+ * beside the session cookie); a bare `fetch` sends only the cookie and the
+ * routes that need the key answer 401.
+ */
+export function getNode<T>(path: string): Promise<T> {
+  const api = maybeHost()?.api;
+  if (!api) return Promise.reject(new Error("POM host API is not installed"));
+  return api.get<T>(path);
+}
+
 /** GET through the node's proxy to the plugin's own loopback server (`ui.upstream`). */
 export function getUpstream<T>(path: string): Promise<T> {
   const api = maybeHost()?.api;

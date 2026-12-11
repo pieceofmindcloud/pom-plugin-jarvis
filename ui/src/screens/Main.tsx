@@ -9,6 +9,7 @@
  */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
+  getNode,
   hostVersion,
   assistantSupported,
   audioModels,
@@ -47,14 +48,10 @@ const TAKES = 3;
 const AGENTS = ["pi", "claude", "codex", "goose", "opencode"];
 const REFRESH_MS = 10_000;
 
-/** The node's own screens' data, read with the panel's session (same origin). */
+/** The node's own screens' data, read through the panel's API client (`getNode`). */
 async function readNetwork(): Promise<Network> {
   const out: Network = { models: null, serving: null, inFlight: null, machines: null };
-  const get = async (path: string) => {
-    const response = await fetch(path, { credentials: "same-origin", headers: { accept: "application/json" } });
-    if (!response.ok) throw new Error(String(response.status));
-    return response.json();
-  };
+  const get = getNode as <T = any>(path: string) => Promise<T>;
   await Promise.all([
     get("/api/ui/cluster").then(
       (cluster: { peers?: Array<{ load: number | null; unreachable?: string | null }> }) => {
