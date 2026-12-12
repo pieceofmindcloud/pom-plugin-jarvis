@@ -25,6 +25,13 @@ short pause. A small badge appears at the right of the dock, with a glowing orb
 that follows your voice; it thinks, and then it speaks a short answer. Click the
 badge or press **Esc** to stop it.
 
+If it does not hear the wake word, press **Ctrl+J**: it starts listening at
+once, as a click on its orb, on any screen of the panel and in its windows,
+even with Jarvis running only as a background service. **Esc** stops it the
+same way. The keys work in screens served by the panel itself; a plugin page
+served from another address does not pass its keys on, so click outside it
+first.
+
 On the Jarvis screen you can also click the orb instead of saying the wake
 word: it starts listening at once, with no greeting, and if it was thinking or
 speaking it stops and listens to you. While you talk, the orb spins much faster

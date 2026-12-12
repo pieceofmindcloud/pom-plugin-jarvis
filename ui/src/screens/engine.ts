@@ -9,7 +9,8 @@
  * It listens only in the tab that leads (`voice.leader`), while the settings
  * allow it, the chosen speech-to-text model is served, the person did not
  * pause it (kept in this browser) and no enrollment holds the microphone.
- * Any plugin makes it speak with a `jarvis.say` message; Esc stops it.
+ * Any plugin makes it speak with a `jarvis.say` message; Ctrl+J starts
+ * listening without the wake word and Esc stops it (`hotkeys.ts`).
  */
 import { useEffect, useSyncExternalStore } from "react";
 import {
@@ -33,6 +34,7 @@ import { prepareAudio, say, spokenText } from "../voice/speak";
 import type { Command } from "../voice/listener";
 import { speechMessage } from "../voice/language";
 import { traceJarvis } from "../host/trace";
+import { watchShortcuts } from "./hotkeys";
 
 const PAUSED_KEY = "pom-jarvis.paused";
 /** How often a delivery's outcome is asked, and for how long at most. */
@@ -209,16 +211,25 @@ function start() {
     if (payload.type !== "jarvis.say" || typeof payload.payload?.text !== "string") return;
     if (state.leading) void assistant.say(payload.payload.text);
   });
-  const onKey = (event: KeyboardEvent) => {
-    if (event.key === "Escape" && state.phase !== "idle" && state.phase !== "off") assistant.cancel();
-  };
-  window.addEventListener("keydown", onKey);
+  // Ctrl+J listens now, Esc stops: anywhere in the panel, its frames included
+  const stopKeys = watchShortcuts((shortcut) => {
+    if (shortcut === "cancel") {
+      if (state.phase === "idle" || state.phase === "off") return false;
+      assistant.cancel();
+      return true;
+    }
+    if (state.paused || !state.config?.enabled) return false;
+    // another tab holds the microphone: it listens
+    if (!state.leading) channel?.post({ type: "listen" });
+    else listen();
+    return true;
+  });
   stopAll = () => {
     clearInterval(timer);
     leader.unsubscribe();
     stopSay();
     stopReplies();
-    window.removeEventListener("keydown", onKey);
+    stopKeys();
     channel?.close();
     channel = null;
     assistant.dispose();

@@ -24,7 +24,7 @@
   "home.what.rooms": "Salas",
   "home.what.sessions": "Sessões",
   "overlay.error": "Algo deu errado",
-  "overlay.idle": "O Jarvis está ouvindo \"{word}\". Clique para pausar.",
+  "overlay.idle": "O Jarvis está ouvindo \"{word}\" (ou aperte Ctrl+J). Clique para pausar.",
   "overlay.listening": "Ouvindo",
   "overlay.noModel": "O Jarvis espera o modelo de fala para texto entrar no ar. Clique para pausar.",
   "overlay.pause": "Pausar o Jarvis",

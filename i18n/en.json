@@ -24,7 +24,7 @@
   "home.what.rooms": "Rooms",
   "home.what.sessions": "Sessions",
   "overlay.error": "Something went wrong",
-  "overlay.idle": "Jarvis is listening for \"{word}\". Click to pause.",
+  "overlay.idle": "Jarvis is listening for \"{word}\" (or press Ctrl+J). Click to pause.",
   "overlay.listening": "Listening",
   "overlay.noModel": "Jarvis waits for its speech-to-text model to be served. Click to pause.",
   "overlay.pause": "Pause Jarvis",

@@ -67,7 +67,8 @@ error; older hosts show why the feature is unavailable.
 | `src/context.rs` | `host.configure`: gateway, workspace root, host API, preferences |
 | `src/assistant.rs` | settings (`settings.json`, migrated once from the Whisper plugin's `voice.json`), targets, delivery to the Harness (`harness.start_agent`), an event (`jarvis.command`) or a tool |
 | `src/http.rs` | the loopback HTTP client for `host_api` |
-| `ui/src/screens/engine.ts` | the assistant of the tab, shared by the slots: settings, leader, pause, Esc, `jarvis.say` |
+| `ui/src/screens/engine.ts` | the assistant of the tab, shared by the slots: settings, leader, pause, the keys, `jarvis.say` |
+| `ui/src/screens/hotkeys.ts` | Ctrl+J (listen now) and Esc (stop), watched in the panel and in every frame of the same origin |
 | `ui/src/screens/Toolbar.tsx` | `shell.toolbar`: the microphone switch beside the clock |
 | `ui/src/screens/DockBadge.tsx` | `shell.dock`: the small badge while it listens, thinks or speaks |
 | `ui/src/screens/Overlay.tsx` | `shell.overlay`: the corner mark and card, only on a host older than SDK 14 |
